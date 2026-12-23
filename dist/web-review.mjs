@@ -63,12 +63,21 @@ async function gitDir(opts) {
 }
 
 // src/server/git/range.ts
-var DEFAULT_BRANCH_CANDIDATES = ["main", "master", "develop"];
-async function detectDefaultBranch(opts) {
-  for (const candidate of DEFAULT_BRANCH_CANDIDATES) {
-    if (await gitOk(["rev-parse", "--verify", "--quiet", candidate], opts)) return candidate;
+var DEFAULT_BRANCH_CANDIDATES = ["main", "master", "develop", "trunk"];
+var exists = (ref, opts) => gitOk(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], opts);
+async function defaultBranchRefs(opts) {
+  const remoteHead = await git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], opts).catch(() => null);
+  const names = [
+    ...remoteHead ? [remoteHead.replace(/^origin\//, "")] : [],
+    ...DEFAULT_BRANCH_CANDIDATES
+  ];
+  for (const name of names) {
+    const refs = [];
+    if (await exists(`refs/heads/${name}`, opts)) refs.push(name);
+    if (await exists(`refs/remotes/origin/${name}`, opts)) refs.push(`origin/${name}`);
+    if (refs.length > 0) return refs;
   }
-  return null;
+  return [];
 }
 async function resolveRange(spec, opts) {
   if (spec === "staged") {
@@ -93,13 +102,20 @@ async function headLabel(opts) {
   return await git(["rev-parse", "--short", "HEAD"], opts).catch(() => null) ?? "HEAD";
 }
 async function branchBase(opts) {
-  const branch = await detectDefaultBranch(opts);
-  if (!branch) return null;
-  const base = await git(["merge-base", branch, "HEAD"], opts).catch(() => null);
-  if (base === null) return null;
   const head = await git(["rev-parse", "HEAD"], opts).catch(() => null);
-  if (base === head) return null;
-  return { base, label: `${await headLabel(opts)} vs ${branch}`, staged: false };
+  let nearest2 = null;
+  for (const ref of await defaultBranchRefs(opts)) {
+    const base = await git(["merge-base", ref, "HEAD"], opts).catch(() => null);
+    if (base === null) continue;
+    if (!nearest2 || base !== nearest2.base && await isAncestor(nearest2.base, base, opts)) {
+      nearest2 = { base, ref };
+    }
+  }
+  if (!nearest2 || nearest2.base === head) return null;
+  return { base: nearest2.base, label: `${await headLabel(opts)} vs ${nearest2.ref}`, staged: false };
+}
+function isAncestor(older, newer, opts) {
+  return gitOk(["merge-base", "--is-ancestor", older, newer], opts);
 }
 
 // src/server/git/files.ts
@@ -241,8 +257,8 @@ async function readSide(path, side, range, opts) {
     return readBlob(`${range.base}:${path}`, opts);
   }
   if (range.staged) {
-    const exists = await gitOk(["cat-file", "-e", `:${path}`], opts);
-    if (!exists) return null;
+    const exists2 = await gitOk(["cat-file", "-e", `:${path}`], opts);
+    if (!exists2) return null;
     return readBlob(`:${path}`, opts);
   }
   const root = resolve(opts.cwd);

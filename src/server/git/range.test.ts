@@ -69,6 +69,47 @@ describe('resolveRange', () => {
     expect(range.label).toBe('feature vs main');
   });
 
+  it('auto measures from the remote when the local default branch is behind it', async () => {
+    // main as the remote has it is one commit ahead of the local main.
+    await repo.run('checkout', '-b', 'upstream');
+    await repo.write('colleague.txt', 'x\n');
+    await repo.commit("a colleague's work");
+    const upstream = (await repo.run('rev-parse', 'HEAD')).trim();
+    await repo.run('update-ref', 'refs/remotes/origin/main', upstream);
+    await repo.run('checkout', '-b', 'feature');
+    await repo.write('mine.txt', 'x\n');
+    await repo.commit('mine');
+
+    expect(await resolveRange('auto', { cwd: repo.dir }))
+      .toEqual({ base: upstream, label: 'feature vs origin/main', staged: false });
+  });
+
+  it('auto measures from the local default branch when it is ahead of the remote', async () => {
+    const pushed = (await repo.run('rev-parse', 'HEAD')).trim();
+    await repo.run('update-ref', 'refs/remotes/origin/main', pushed);
+    await repo.write('b.txt', 'new\n');
+    await repo.commit('merged locally, not pushed');
+    const local = (await repo.run('rev-parse', 'HEAD')).trim();
+    await repo.run('checkout', '-b', 'feature');
+    await repo.write('c.txt', 'new\n');
+    await repo.commit('mine');
+
+    expect(await resolveRange('auto', { cwd: repo.dir }))
+      .toEqual({ base: local, label: 'feature vs main', staged: false });
+  });
+
+  it("auto asks the remote for its default branch before trying the usual names", async () => {
+    const start = (await repo.run('rev-parse', 'HEAD')).trim();
+    await repo.run('update-ref', 'refs/remotes/origin/production', start);
+    await repo.run('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/production');
+    await repo.write('b.txt', 'new\n');
+    await repo.commit('on main, which is not the default here');
+    await repo.run('checkout', '-b', 'feature');
+
+    expect(await resolveRange('auto', { cwd: repo.dir }))
+      .toEqual({ base: start, label: 'feature vs origin/production', staged: false });
+  });
+
   it('names a detached HEAD by its short sha, having no branch name to use', async () => {
     await repo.run('checkout', '-b', 'feature');
     await repo.write('b.txt', 'new\n');
