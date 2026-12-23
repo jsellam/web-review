@@ -3,7 +3,7 @@
 // src/server/cli.ts
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { readFile as readFile6, rename as rename2, rm as rm3, unlink, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, open, readFile as readFile6, rename as rename2, rm as rm2, unlink, writeFile as writeFile4 } from "node:fs/promises";
 import { dirname, join as join6 } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -422,7 +422,7 @@ function renderPrepare(range, files) {
 }
 
 // src/server/review/request.ts
-import { readFile as readFile2, rm } from "node:fs/promises";
+import { readFile as readFile2, writeFile } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var REQUEST_FILE = "request.json";
 var RequestError = class extends Error {
@@ -518,6 +518,10 @@ async function readRequest(stateDir) {
   }
   return validateRequest(parsed);
 }
+async function writeRequest(stateDir, request) {
+  await writeFile(join2(stateDir, REQUEST_FILE), `${JSON.stringify(request, null, 2)}
+`, "utf8");
+}
 var VERDICTS = ["approve", "request_changes", "comment"];
 function asVerdict(value) {
   if (typeof value !== "string" || !VERDICTS.includes(value)) {
@@ -554,7 +558,7 @@ function validateSubmit(raw) {
 }
 
 // src/server/review/state.ts
-import { mkdir, readFile as readFile3, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile as readFile3, rename, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
 var STATE_FILE = "state.json";
 function stateDirFor(gitDir2) {
@@ -591,7 +595,7 @@ async function writeState(stateDir, state) {
   await mkdir(stateDir, { recursive: true });
   const target = join3(stateDir, STATE_FILE);
   const temp = `${target}.tmp`;
-  await writeFile(temp, `${JSON.stringify(state, null, 2)}
+  await writeFile2(temp, `${JSON.stringify(state, null, 2)}
 `, "utf8");
   await rename(temp, target);
 }
@@ -775,7 +779,7 @@ function isTokenValid(provided, expected) {
 
 // src/server/http/server.ts
 import { createServer } from "node:http";
-import { mkdir as mkdir2, readFile as readFile5, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile5, rm, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 
 // src/server/http/routes.ts
@@ -1021,7 +1025,7 @@ async function startServer(options) {
 }
 async function writeServerRecord(stateDir, record) {
   await mkdir2(stateDir, { recursive: true });
-  await writeFile2(join5(stateDir, SERVER_FILE), `${JSON.stringify(record, null, 2)}
+  await writeFile3(join5(stateDir, SERVER_FILE), `${JSON.stringify(record, null, 2)}
 `, "utf8");
 }
 async function readServerRecord(stateDir) {
@@ -1038,7 +1042,7 @@ async function removeOwnRecord({ stateDir, token }) {
   if (record?.token === token) await removeServerRecord(stateDir);
 }
 async function removeServerRecord(stateDir) {
-  await rm2(join5(stateDir, SERVER_FILE), { force: true });
+  await rm(join5(stateDir, SERVER_FILE), { force: true });
 }
 async function isServerAlive(record) {
   try {
@@ -1145,7 +1149,7 @@ async function serveMain(cwd, stateDir) {
       const { state: next, unanchored } = await applySubmission(state, payload, lookup);
       const result = submittedResult(next, payload.verdict, payload.general, unanchored);
       const resultTemp = join6(stateDir, `${RESULT_FILE}.tmp`);
-      await writeFile3(resultTemp, `${JSON.stringify(result, null, 2)}
+      await writeFile4(resultTemp, `${JSON.stringify(result, null, 2)}
 `, "utf8");
       await writeState(stateDir, next);
       markPersisted();
@@ -1162,7 +1166,7 @@ async function waitForResult(stateDir, timeoutSeconds) {
     const raw = await readFile6(join6(stateDir, RESULT_FILE), "utf8").catch(() => null);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
-      await rm3(join6(stateDir, RESULT_FILE), { force: true });
+      await rm2(join6(stateDir, RESULT_FILE), { force: true });
       return parsed;
     }
     if (Date.now() >= deadline) return null;
@@ -1170,7 +1174,7 @@ async function waitForResult(stateDir, timeoutSeconds) {
   }
 }
 var LOCK_FILE = "server.lock";
-var LOCK_STALE_MS = 1e4;
+var LOCK_STALE_MS = 6e4;
 function isEExist(error) {
   return typeof error === "object" && error !== null && error.code === "EEXIST";
 }
@@ -1185,8 +1189,9 @@ function isPidAlive(pid) {
 async function acquireSpawnLock(stateDir) {
   const lockPath = join6(stateDir, LOCK_FILE);
   const mine = { pid: process.pid, at: (/* @__PURE__ */ new Date()).toISOString() };
+  await mkdir3(stateDir, { recursive: true });
   try {
-    await writeFile3(lockPath, JSON.stringify(mine), { flag: "wx" });
+    await writeFile4(lockPath, JSON.stringify(mine), { flag: "wx" });
     return true;
   } catch (error) {
     if (!isEExist(error)) throw error;
@@ -1204,11 +1209,11 @@ async function acquireSpawnLock(stateDir) {
   const fresh = typeof other?.at === "string" && Date.now() - Date.parse(other.at) < LOCK_STALE_MS;
   const alive = typeof other?.pid === "number" && isPidAlive(other.pid);
   if (fresh && alive) return false;
-  await rm3(lockPath, { force: true });
+  await rm2(lockPath, { force: true });
   return acquireSpawnLock(stateDir);
 }
 async function releaseSpawnLock(stateDir) {
-  await rm3(join6(stateDir, LOCK_FILE), { force: true });
+  await rm2(join6(stateDir, LOCK_FILE), { force: true });
 }
 async function discardRequest(stateDir) {
   try {
@@ -1276,7 +1281,12 @@ async function main() {
   const gitDir2 = await gitDir({ cwd: root });
   const stateDir = stateDirFor(gitDir2);
   if (options.serveInternal) {
-    await serveMain(root, stateDir);
+    try {
+      await serveMain(root, stateDir);
+    } catch (error) {
+      emitText(`${prefixed(error)}
+`, 1, process.stderr);
+    }
     return;
   }
   if (options.stop) {
@@ -1295,73 +1305,31 @@ async function main() {
     emit({ ...abortedResult(), message: "no server was running" });
     return;
   }
-  const existing = await readServerRecord(stateDir);
-  if (existing && await isServerAlive(existing)) {
-    const discarded = await discardRequest(stateDir);
-    const result2 = await waitForResult(stateDir, options.timeoutSeconds);
-    if (result2) {
-      emit(result2);
+  for (; ; ) {
+    const server = await findServer(stateDir);
+    if (server) {
+      await reattach(stateDir, server, options);
       return;
     }
-    const pending = pendingResult(`http://127.0.0.1:${existing.port}/?t=${existing.token}`);
-    emit(
-      discarded ? {
-        ...pending,
-        message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`
-      } : pending
-    );
-    return;
-  }
-  await removeServerRecord(stateDir);
-  const unconsumed = await readFile6(join6(stateDir, RESULT_FILE), "utf8").catch(() => null);
-  if (unconsumed !== null) {
-    const parsed = JSON.parse(unconsumed);
-    await rm3(join6(stateDir, RESULT_FILE), { force: true });
-    emit(parsed);
-    return;
-  }
-  const request = await readRequest(stateDir);
-  const range = await resolveRange(options.base === "auto" ? request.base : options.base, { cwd: root });
-  const files = await listChangedFiles(range, { cwd: root });
-  if (files.length === 0) {
-    emit(noChangesResult());
-    return;
-  }
-  const state = await openRound(await readState(stateDir), request, linesLookup(range, root, files));
-  await writeState(stateDir, state);
-  await rm3(join6(stateDir, REQUEST_FILE), { force: true });
-  await rm3(join6(stateDir, RESULT_FILE), { force: true });
-  const token = makeToken();
-  const session = {
-    base: range.base,
-    label: range.label,
-    staged: range.staged,
-    summary: request.summary,
-    token,
-    port: options.port
-  };
-  await writeFile3(join6(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), "utf8");
-  const shouldSpawn = await acquireSpawnLock(stateDir);
-  let serverRecord;
-  if (shouldSpawn) {
-    try {
-      spawn(process.execPath, [modulePath, "--__serve"], {
-        cwd: root,
-        detached: true,
-        stdio: "ignore"
-      }).unref();
-      serverRecord = await waitForRecord(stateDir);
-    } finally {
+    if (await acquireSpawnLock(stateDir)) {
+      if (!await findServer(stateDir)) break;
       await releaseSpawnLock(stateDir);
+    } else if (!await waitForOther(stateDir)) {
+      emit(errorResult(START_FAILED), 1);
+      return;
     }
-  } else {
-    serverRecord = await waitForRecord(stateDir);
   }
-  if (!serverRecord) {
-    emit(errorResult("the review server failed to start"), 1);
+  let opened;
+  try {
+    opened = await openReview(root, stateDir, options);
+  } finally {
+    await releaseSpawnLock(stateDir);
+  }
+  if ("result" in opened) {
+    emit(opened.result, opened.result.status === "error" ? 1 : 0);
     return;
   }
-  const url = `http://127.0.0.1:${serverRecord.port}/?t=${serverRecord.token}`;
+  const { url } = opened;
   if (options.open) {
     openBrowser(url);
   } else {
@@ -1371,13 +1339,93 @@ async function main() {
   const result = await waitForResult(stateDir, options.timeoutSeconds);
   emit(result ?? pendingResult(url));
 }
-async function waitForRecord(stateDir) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+var START_FAILED = "the review server failed to start";
+function urlOf(record) {
+  return `http://127.0.0.1:${record.port}/?t=${record.token}`;
+}
+async function findServer(stateDir) {
+  const record = await readServerRecord(stateDir);
+  return record && await isServerAlive(record) ? record : null;
+}
+async function reattach(stateDir, server, options) {
+  const discarded = await discardRequest(stateDir);
+  const result = await waitForResult(stateDir, options.timeoutSeconds);
+  if (result) {
+    emit(result);
+    return;
+  }
+  const pending = pendingResult(urlOf(server));
+  emit(
+    discarded ? {
+      ...pending,
+      message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`
+    } : pending
+  );
+}
+async function openReview(root, stateDir, options) {
+  await removeServerRecord(stateDir);
+  const unconsumed = await waitForResult(stateDir, 0);
+  if (unconsumed) return { result: unconsumed };
+  const request = await readRequest(stateDir);
+  const range = await resolveRange(options.base === "auto" ? request.base : options.base, { cwd: root });
+  const files = await listChangedFiles(range, { cwd: root });
+  if (files.length === 0) return { result: noChangesResult() };
+  const previous = await readState(stateDir);
+  const state = await openRound(previous, request, linesLookup(range, root, files));
+  await writeState(stateDir, state);
+  const consumed = await discardRequest(stateDir);
+  const session = {
+    base: range.base,
+    label: range.label,
+    staged: range.staged,
+    summary: request.summary,
+    token: makeToken(),
+    port: options.port
+  };
+  await writeFile4(join6(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), "utf8");
+  const started = await spawnServer(root, stateDir);
+  if ("url" in started) return started;
+  await writeState(stateDir, previous);
+  if (consumed) await writeRequest(stateDir, request);
+  return { result: errorResult(`${START_FAILED}: ${started.reason}`) };
+}
+var LOG_FILE = "server.log";
+async function spawnServer(root, stateDir) {
+  const logPath = join6(stateDir, LOG_FILE);
+  const log = await open(logPath, "w");
+  let exited = false;
+  let child;
+  try {
+    child = spawn(process.execPath, [modulePath, "--__serve"], {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", "ignore", log.fd]
+    });
+    child.on("error", () => exited = true);
+    child.on("exit", () => exited = true);
+    child.unref();
+  } finally {
+    await log.close();
+  }
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (!exited && Date.now() < deadline) {
     const record = await readServerRecord(stateDir);
-    if (record) return record;
+    if (record) return { url: urlOf(record) };
     await new Promise((resolve3) => setTimeout(resolve3, 50));
   }
-  return null;
+  if (!exited) child.kill();
+  const said = (await readFile6(logPath, "utf8").catch(() => "")).trim();
+  return { reason: said.replace(/^web-review: /, "") || "it gave no reason" };
+}
+var START_TIMEOUT_MS = 5e3;
+async function waitForOther(stateDir) {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const lock = await readFile6(join6(stateDir, LOCK_FILE), "utf8").catch(() => null);
+    if (lock === null || await findServer(stateDir)) return true;
+    await new Promise((resolve3) => setTimeout(resolve3, 50));
+  }
+  return false;
 }
 function isEntryPoint() {
   const entry = process.argv[1];

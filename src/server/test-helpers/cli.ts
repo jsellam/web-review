@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach } from 'vitest';
 import { createRepo, type TestRepo } from './repo.js';
 import { parseFramed } from '../../shared/protocol.js';
-import type { CliResult } from '../../shared/types.js';
+import type { CliResult, SessionPayload } from '../../shared/types.js';
 
 export const run = promisify(execFile);
 
@@ -32,6 +32,15 @@ export async function cli(args: string[]): Promise<CliResult> {
   const { stdout } = await run(process.execPath, [CLI, ...args], { cwd: repo.dir })
     .catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
   return parseFramed(stdout);
+}
+
+/** The session a `pending` result's URL serves. */
+export async function sessionAt(reviewUrl: string): Promise<SessionPayload> {
+  const url = new URL(reviewUrl);
+  const response = await fetch(`${url.origin}/api/session`, {
+    headers: { 'x-review-token': url.searchParams.get('t')! },
+  });
+  return (await response.json()) as SessionPayload;
 }
 
 export async function prepare(args: string[] = []): Promise<{ stdout: string; stderr: string }> {

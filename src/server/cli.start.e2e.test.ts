@@ -1,8 +1,9 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CLI, cli, repo, run, useCliRepo } from './test-helpers/cli.js';
+import { CLI, cli, repo, run, sessionAt, useCliRepo } from './test-helpers/cli.js';
 import { parseFramed } from '../shared/protocol.js';
 
 useCliRepo();
@@ -118,6 +119,54 @@ describe('the CLI, opening a review', () => {
     // deferred to the lock instead of racing past it.
     expect(result).toEqual({ status: 'error', message: 'the review server failed to start' });
     await expect(readFile(join(stateDir, 'server.json'), 'utf8')).rejects.toThrow();
+  }, 20_000);
+
+  it('says why the server could not start, and leaves the round unopened', async () => {
+    await repo.write('src/auth.ts', 'export function sign() {\n  return 2;\n}\n');
+    const stateDir = join(repo.dir, '.git', 'web-review');
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, 'request.json'), JSON.stringify({ summary: 'keep me' }), 'utf8');
+
+    const squatter = createServer();
+    await new Promise<void>((done) => squatter.listen(0, '127.0.0.1', done));
+    const { port } = squatter.address() as AddressInfo;
+    try {
+      const result = await cli(['--no-open', '--timeout', '0', '--port', String(port)]);
+      expect(result.status).toBe('error');
+      expect(result.message).toMatch(/^the review server failed to start: .*EADDRINUSE/);
+    } finally {
+      await new Promise((done) => squatter.close(done));
+    }
+
+    // The retry is still round 1, and still has what the agent wrote.
+    const pending = await cli(['--no-open', '--timeout', '0']);
+    const session = await sessionAt(pending.url!);
+    expect(session).toMatchObject({ round: 1, summary: 'keep me' });
+  }, 20_000);
+
+  it('opens a single round when two invocations start at once', async () => {
+    await repo.write('src/auth.ts', 'export function sign() {\n  return 2;\n}\n');
+    const stateDir = join(repo.dir, '.git', 'web-review');
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      join(stateDir, 'request.json'),
+      JSON.stringify({
+        summary: 'once',
+        annotations: [{ file: 'src/auth.ts', line: 2, side: 'new', body: 'why 2?' }],
+      }),
+      'utf8',
+    );
+
+    const [one, two] = await Promise.all([
+      cli(['--no-open', '--timeout', '0']),
+      cli(['--no-open', '--timeout', '0']),
+    ]);
+
+    expect([one.status, two.status]).toEqual(['pending', 'pending']);
+    expect(one.url).toBe(two.url);
+    const session = await sessionAt(one.url!);
+    expect(session).toMatchObject({ round: 1, summary: 'once' });
+    expect(session.threads).toHaveLength(1);
   }, 20_000);
 
   it('still delivers a result when the platform has no browser opener', async () => {

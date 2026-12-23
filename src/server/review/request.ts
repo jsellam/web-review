@@ -1,4 +1,4 @@
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   MessageRef,
@@ -133,11 +133,9 @@ export async function readRequest(stateDir: string): Promise<ReviewRequest> {
   return validateRequest(parsed);
 }
 
-/** Read then delete, so a request from a previous round never reappears. */
-export async function consumeRequest(stateDir: string): Promise<ReviewRequest> {
-  const request = await readRequest(stateDir);
-  await rm(join(stateDir, REQUEST_FILE), { force: true });
-  return request;
+/** Put a request back, for the agent's next attempt at opening the round it describes. */
+export async function writeRequest(stateDir: string, request: ReviewRequest): Promise<void> {
+  await writeFile(join(stateDir, REQUEST_FILE), `${JSON.stringify(request, null, 2)}\n`, 'utf8');
 }
 
 const VERDICTS: Verdict[] = ['approve', 'request_changes', 'comment'];
