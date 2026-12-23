@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CommentComposer } from './CommentComposer.js';
+import { useDraftStore } from '../../state/draft.js';
 
 describe('CommentComposer', () => {
   it('submits the typed text', async () => {
@@ -37,5 +38,19 @@ describe('CommentComposer', () => {
     await userEvent.click(screen.getByRole('button', { name: /cancel/i }));
 
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('reports text that was typed but not added, until it is added or dropped', async () => {
+    const typing = () => useDraftStore.getState().typing.length;
+    const { unmount } = render(
+      <CommentComposer initialValue="kept" onSubmit={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(typing()).toBe(0);
+
+    await userEvent.type(screen.getByRole('textbox'), ' and more');
+    expect(typing()).toBe(1);
+
+    unmount();
+    expect(typing()).toBe(0);
   });
 });

@@ -40,6 +40,8 @@ export function SubmitDrawer({ api, open, onClose, onSubmitted }: Props) {
   const resolved = useDraftStore((state) => state.resolved);
   const deletions = useDraftStore((state) => state.deletions);
 
+  const typing = useDraftStore((state) => state.typing.length > 0);
+
   const send = async () => {
     if (sending) return;
     setSending(true);
@@ -90,6 +92,14 @@ export function SubmitDrawer({ api, open, onClose, onSubmitted }: Props) {
             <Radio value="comment">Comment</Radio>
           </Space>
         </Radio.Group>
+
+        {typing ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="A comment is still being written. Add it first, or it will not be sent."
+          />
+        ) : null}
 
         {error ? <Alert type="error" message={error} showIcon /> : null}
 

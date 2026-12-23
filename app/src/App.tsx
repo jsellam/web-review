@@ -48,6 +48,16 @@ export function App({ api }: Props) {
     api.getSession().then(setSession, (e: Error) => setError(e.message));
   }, [api]);
 
+  // Added comments survive leaving the page (see state/persist.ts); text still
+  // in an open editor does not.
+  const typing = useDraftStore((state) => state.typing.length > 0);
+  useEffect(() => {
+    if (!typing) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [typing]);
+
   if (done) {
     return (
       <ConfigProvider theme={{ algorithm: resolved === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm }}>

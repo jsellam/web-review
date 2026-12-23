@@ -19,6 +19,8 @@ export interface DraftState {
   deletions: Record<string, MessageRef>;
   general: string;
   viewed: Record<string, boolean>;
+  /** Editors holding text that was typed but not added: it is in no draft, and would not be sent. */
+  typing: string[];
   /** Omitting `seen` keeps what an existing draft on that line already recorded. */
   setComment(file: string, side: Side, line: number, body: string, seen?: SeenLine): void;
   removeComment(key: string): void;
@@ -29,6 +31,7 @@ export interface DraftState {
   setThreadDeleted(threadId: string, messageCount: number, value: boolean): void;
   setGeneral(body: string): void;
   setViewed(file: string, value: boolean): void;
+  setTyping(editor: string, value: boolean): void;
   reset(): void;
 }
 
@@ -60,6 +63,7 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 
 export const useDraftStore = create<DraftState>((set) => ({
   ...EMPTY,
+  typing: [],
 
   setComment(file, side, line, body, seen) {
     const key = draftKey(file, side, line);
@@ -126,8 +130,17 @@ export const useDraftStore = create<DraftState>((set) => ({
     set((state) => ({ viewed: { ...state.viewed, [file]: value } }));
   },
 
+  setTyping(editor, value) {
+    set((state) => {
+      if (state.typing.includes(editor) === value) return state;
+      return {
+        typing: value ? [...state.typing, editor] : state.typing.filter((id) => id !== editor),
+      };
+    });
+  },
+
   reset() {
-    set({ ...EMPTY });
+    set({ ...EMPTY, typing: [] });
   },
 }));
 
