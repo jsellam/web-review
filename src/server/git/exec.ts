@@ -3,6 +3,13 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
+/**
+ * Reading a blob the way a checkout would (`readSide`) runs its filters, and
+ * git-lfs's downloads whatever is missing. Reviewing must never reach for the
+ * network, so an LFS file stays the pointer it is in the repository.
+ */
+const env = { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' };
+
 export interface GitOptions {
   cwd: string;
 }
@@ -28,6 +35,7 @@ export async function gitRaw(args: string[], opts: GitOptions): Promise<string> 
   try {
     const { stdout } = await run('git', args, {
       cwd: opts.cwd,
+      env,
       maxBuffer: 64 * 1024 * 1024,
       encoding: 'utf8',
     });

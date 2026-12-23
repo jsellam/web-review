@@ -206,6 +206,19 @@ describe('readSide', () => {
       .toBe('const a = 2;\n');
   });
 
+  it('reads both sides with the same line endings when git converts them', async () => {
+    await repo.run('config', 'core.autocrlf', 'true');
+    await repo.write('crlf.txt', 'one\r\ntwo\r\n');
+    await repo.commit('stored as LF, checked out as CRLF');
+    await repo.write('crlf.txt', 'one\r\nTWO\r\n');
+
+    const range = await resolveRange('HEAD', { cwd: repo.dir });
+    const opts = { cwd: repo.dir };
+
+    expect(await readSide('crlf.txt', 'old', range, opts)).toBe('one\r\ntwo\r\n');
+    expect(await readSide('crlf.txt', 'new', range, opts)).toBe('one\r\nTWO\r\n');
+  });
+
   it('throws for a bad ref, distinguishing from a missing file', async () => {
     const range = await resolveRange('HEAD', { cwd: repo.dir });
 

@@ -20,6 +20,7 @@ ${RESULT_END}`;
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var run = promisify(execFile);
+var env = { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" };
 var GitError = class extends Error {
   constructor(args, stderr, code) {
     super(`git ${args.join(" ")} failed (${code}): ${stderr.trim()}`);
@@ -36,6 +37,7 @@ async function gitRaw(args, opts) {
   try {
     const { stdout } = await run("git", args, {
       cwd: opts.cwd,
+      env,
       maxBuffer: 64 * 1024 * 1024,
       encoding: "utf8"
     });
@@ -221,6 +223,9 @@ function renameMap(files) {
   }
   return map;
 }
+function readBlob(object, opts) {
+  return gitRaw(["cat-file", "--filters", object], opts);
+}
 async function readSide(path, side, range, opts) {
   if (side === "old") {
     const refExists = await gitOk(
@@ -233,12 +238,12 @@ async function readSide(path, side, range, opts) {
     }
     const fileExists = await gitOk(["cat-file", "-e", `${range.base}:${path}`], opts);
     if (!fileExists) return null;
-    return gitRaw(["show", `${range.base}:${path}`], opts);
+    return readBlob(`${range.base}:${path}`, opts);
   }
   if (range.staged) {
     const exists = await gitOk(["cat-file", "-e", `:${path}`], opts);
     if (!exists) return null;
-    return gitRaw(["show", `:${path}`], opts);
+    return readBlob(`:${path}`, opts);
   }
   const root = resolve(opts.cwd);
   const full = resolve(root, path);
