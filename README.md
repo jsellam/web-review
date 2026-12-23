@@ -114,6 +114,7 @@ up inside the diff being reviewed.
 ## Development
 
 ```bash
+nvm use               # the Node version in .nvmrc; only development needs it
 npm install
 npm test              # vitest run — server (node) + app (jsdom)
 npm run typecheck
