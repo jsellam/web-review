@@ -30,10 +30,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@ant-design/icons": "^5.5.0",
     "@git-diff-view/file": "0.1.7",
     "@git-diff-view/react": "0.1.7",
-    "antd": "^5.22.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^9.0.1",

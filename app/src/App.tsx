@@ -1,6 +1,4 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Alert, ConfigProvider, Result, Spin, Typography, theme } from 'antd';
-import { useResolvedTheme } from './theme.js';
 import { Segmented } from './components/Segmented/Segmented.js';
 import { ThemeToggle } from './components/ThemeToggle/ThemeToggle.js';
 import { FileTree } from './components/FileTree/FileTree.js';
@@ -11,6 +9,9 @@ import { SummaryPanel } from './components/SummaryPanel/SummaryPanel.js';
 import { DetachedThreads } from './components/CommentThread/DetachedThreads.js';
 import { DiffPane, type ViewMode } from './components/DiffPane/index.js';
 import { SubmitDrawer } from './components/SubmitDrawer/SubmitDrawer.js';
+import { Button } from './components/ui/Button.js';
+import { Icon } from './components/ui/Icon.js';
+import { Notice } from './components/ui/Notice.js';
 import { pendingCount, useDraftStore } from './state/draft.js';
 import type { ReviewApi } from './api/client.js';
 import type { NewComment, SessionPayload } from '../../src/shared/types.js';
@@ -32,7 +33,6 @@ interface Props {
 }
 
 export function App({ api }: Props) {
-  const resolved = useResolvedTheme();
   const [session, setSession] = useState<SessionPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>('split');
@@ -60,48 +60,43 @@ export function App({ api }: Props) {
 
   if (done) {
     return (
-      <ConfigProvider theme={{ algorithm: resolved === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
-        <Result
-          status="success"
-          title="Review submitted"
-          subTitle="The agent has your feedback. You can close this tab."
-        />
+      <main className={styles.done}>
+        <span className={styles.doneMark}>
+          <Icon name="check" />
+        </span>
+        <h1 className={styles.doneTitle}>Review submitted</h1>
+        <p className={styles.doneText}>The agent has your feedback. You can close this tab.</p>
+
         {unanchored.length > 0 ? (
-          <div style={{ maxWidth: 480, margin: '0 auto' }}>
-            <Alert
-              type="warning"
-              showIcon
-              message={`${unanchored.length} comment${unanchored.length === 1 ? '' : 's'} could not be placed`}
-              description={
-                <>
-                  <Typography.Paragraph>
-                    The file changed in a way that made the line these comments were on
-                    unrecognisable, so they were not attached to the review. The agent still
-                    receives them.
-                  </Typography.Paragraph>
-                  <ul>
-                    {unanchored.map((comment, index) => (
-                      <li key={index}>
-                        <Typography.Text code>
-                          {comment.file}:{comment.line} ({comment.side})
-                        </Typography.Text>{' '}
-                        {comment.body}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              }
-            />
+          <div className={styles.unanchored}>
+            <Notice tone="warning">
+              <strong>
+                {`${unanchored.length} comment${unanchored.length === 1 ? '' : 's'} could not be placed`}
+              </strong>
+              <p>
+                The file changed in a way that made the line these comments were on
+                unrecognisable, so they were not attached to the review. The agent still
+                receives them.
+              </p>
+              <ul>
+                {unanchored.map((comment, index) => (
+                  <li key={index}>
+                    <code>
+                      {comment.file}:{comment.line} ({comment.side})
+                    </code>{' '}
+                    {comment.body}
+                  </li>
+                ))}
+              </ul>
+            </Notice>
           </div>
         ) : null}
-      </ConfigProvider>
+      </main>
     );
   }
 
   return (
-    <ConfigProvider
-      theme={{ algorithm: resolved === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm }}
-    >
+    <>
       <div
         className={styles.shell}
         style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
@@ -111,7 +106,9 @@ export function App({ api }: Props) {
           {session ? (
             <>
               <span className={styles.meta}>{session.baseLabel}</span>
-              <span className={styles.meta}>{session.files.length} files</span>
+              <span className={styles.meta}>
+                {session.files.length} file{session.files.length === 1 ? '' : 's'}
+              </span>
             </>
           ) : null}
 
@@ -135,12 +132,12 @@ export function App({ api }: Props) {
             The counter is a sibling of the button, never a child: App.test.tsx
             queries the button with the anchored name /^review$/i, and nesting
             the count inside would make its accessible name "Review 1".
-            `title` is what findByTitle('1') matches, the way antd's Badge did.
+            `title` is what findByTitle('1') matches.
           */}
           <span className={styles.reviewGroup}>
-            <button type="button" className={styles.review} onClick={() => setDrawerOpen(true)}>
+            <Button variant="primary" onClick={() => setDrawerOpen(true)}>
               Review
-            </button>
+            </Button>
             {pending > 0 ? (
               <span className={styles.count} title={String(pending)} aria-hidden="true">
                 {pending}
@@ -170,8 +167,12 @@ export function App({ api }: Props) {
         />
 
         <main className={styles.content}>
-          {error ? <Alert type="error" message={error} showIcon /> : null}
-          {!session && !error ? <Spin /> : null}
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          {!session && !error ? (
+            <p role="status" className={styles.loading}>
+              Loading review…
+            </p>
+          ) : null}
 
           {session ? (
             <>
@@ -181,7 +182,7 @@ export function App({ api }: Props) {
               />
               <DetachedThreads threads={session.threads} files={session.files} />
               {session.files.map((file) => (
-                <div id={`file-${file.path}`} key={file.path}>
+                <div id={`file-${file.path}`} key={file.path} className={styles.file}>
                   <FileSection
                     file={file}
                     viewed={viewed[file.path] ?? false}
@@ -214,6 +215,6 @@ export function App({ api }: Props) {
           setDone(true);
         }}
       />
-    </ConfigProvider>
+    </>
   );
 }

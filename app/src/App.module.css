@@ -1,6 +1,5 @@
 /*
- * The shell, minus antd's `Layout`. `ConfigProvider` stays: the drawer and the
- * alerts are still antd and still need it for their own theming.
+ * The shell.
  *
  * `height`, not `min-height`: the grid is exactly the viewport, so the sidebar
  * and the diff column each own a scrollbar instead of the page owning one. The
@@ -17,7 +16,7 @@
    * whole `grid-template-columns` string on every pointer move.
    */
   grid-template-columns: var(--sidebar-width, 280px) 5px 1fr;
-  grid-template-rows: 40px 1fr;
+  grid-template-rows: 48px 1fr;
   grid-template-areas:
     "header  header  header"
     "sidebar resizer content";
@@ -29,7 +28,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   background: var(--bg-raised);
   border-bottom: 1px solid var(--border);
 }
@@ -59,20 +58,6 @@
   display: inline-flex;
 }
 
-.review {
-  padding: 4px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-2);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 500;
-  font-size: var(--text-2);
-}
-
-.review:hover {
-  background: var(--accent-hover);
-}
-
 .count {
   position: absolute;
   top: -6px;
@@ -80,8 +65,9 @@
   min-width: 16px;
   padding: 0 4px;
   border-radius: 99px;
-  background: var(--del-fg);
-  color: #fff;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg-raised);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
@@ -108,7 +94,64 @@
 /* `min-width: 0` or a wide diff blows the grid column out past the viewport. */
 .content {
   grid-area: content;
+  background: var(--canvas);
   padding: var(--space-4);
   min-width: 0;
   overflow: auto;
 }
+
+/* Air above a file reached from the tree, as between any two files. */
+.file {
+  scroll-margin-top: var(--space-4);
+}
+
+.loading {
+  margin: 0;
+  color: var(--fg-subtle);
+}
+
+.done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: 24vh var(--space-5) var(--space-5);
+  background: var(--canvas);
+  text-align: center;
+}
+
+.doneMark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--add-bg);
+  color: var(--add-fg);
+}
+
+.doneMark svg {
+  width: 22px;
+  height: 22px;
+}
+
+.doneTitle {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--text-5);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.doneText {
+  margin: 0;
+  color: var(--fg-subtle);
+}
+
+.unanchored {
+  max-width: 480px;
+  margin-top: var(--space-5);
+  text-align: left;
+}
+
+.unanchored p { margin: var(--space-1) 0 var(--space-2); }
+.unanchored ul { margin: 0; padding-left: var(--space-4); }
