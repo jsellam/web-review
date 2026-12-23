@@ -1,23 +1,66 @@
 /*
- * One tree row: name, comment count, status badge.
+ * `max-content` lets the list grow to its longest path, and `min-width: 100%`
+ * keeps it filling the sidebar when every path is short. Every row is then as
+ * wide as the widest one, which is the part that matters: a sticky element is
+ * clamped to its own containing block, so a row only as wide as its own text
+ * has nowhere to pin its badge and the badge just trails the name.
  *
- * The row grows past the sidebar rather than ellipsize — a path you cannot
- * read is worth less than one you can scroll to — so nothing in the chain
- * below carries `min-width: 0`. Nor does it carry `min-width: 100%`: the
- * treenode already guarantees the full width (see the rule near the bottom),
- * and a percentage minimum resolved inside its `max-content` sizing blows the
- * row out to the width of the viewport instead.
+ * Names scroll rather than ellipsize: a path you cannot read is worth less than
+ * one you can scroll to.
+ */
+.tree {
+  width: max-content;
+  min-width: 100%;
+}
+
+/*
+ * The row's colour is named in `--row-bg` so that the pinned group, which must
+ * be opaque, can paint itself the same without knowing the row's state.
  */
 .row {
+  --row-bg: var(--bg-raised);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  height: 26px;
+  background: var(--row-bg);
+  cursor: pointer;
+  user-select: none;
 }
+
+.row:hover { --row-bg: var(--bg-sunk); }
+.row[aria-selected="true"] { --row-bg: var(--bg-tree-selected); }
+
+.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The pinned group is opaque and on top: keep it off the outline's right edge. */
+.row:focus-visible .pinned { clip-path: inset(2px 2px 2px -16px); }
+
+.expander {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  color: var(--fg-subtle);
+}
+
+.expander svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--ease);
+}
+
+.row[aria-expanded="true"] .expander svg { transform: rotate(90deg); }
 
 .name {
   flex: 1;
+  padding-right: var(--space-2);
   white-space: nowrap;
 }
+
+.folder { color: var(--fg-subtle); }
 
 /*
  * The count and the badge, held against the right edge of the sidebar however
@@ -63,12 +106,11 @@
   flex: none;
   width: 15px;
   height: 15px;
-  border: 1px solid currentColor;
   border-radius: var(--radius-1);
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
-  line-height: 13px;
+  line-height: 15px;
   text-align: center;
   text-transform: uppercase;
 }
@@ -84,95 +126,14 @@
   line-height: 15px;
 }
 
-.added    { color: var(--add-fg); }
-.modified { color: var(--mod-fg); }
-.deleted  { color: var(--del-fg); }
-.renamed  { color: var(--ren-fg); }
-
-.added.badge    { background: var(--add-bg); }
-.modified.badge { background: var(--mod-bg); }
-.deleted.badge  { background: var(--del-bg); }
-.renamed.badge  { background: var(--ren-bg); }
+/* Only the badge is coloured: a whole column of tinted names says no more. */
+.added.badge    { color: var(--add-fg); background: var(--add-bg); }
+.modified.badge { color: var(--mod-fg); background: var(--mod-bg); }
+.deleted.badge  { color: var(--del-fg); background: var(--del-bg); }
+.renamed.badge  { color: var(--ren-fg); background: var(--ren-bg); }
 
 /* A deleted file's own name is struck through, the way a diff strikes its rows. */
 .deleted.name {
+  color: var(--fg-subtle);
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--del-fg) 50%, transparent);
-}
-
-/*
- * antd paints the tree with its own `colorBgContainer`, which is close to the
- * sidebar's `--bg-raised` but not equal to it — so the tree showed as a faintly
- * lighter block that stopped wherever the last file was. The sidebar owns the
- * background here; the tree sits on it.
- */
-.tree {
-  background: transparent;
-  /* The sidebar's inline padding, moved in here — see App.module.css. */
-  padding-left: var(--space-2);
-}
-
-/*
- * The two rules that make a sticky badge possible.
- *
- * `max-content` on the list lets it grow to the longest path, and
- * `min-width: 100%` keeps it filling the sidebar when every path is short.
- * Each row then takes `width: 100%` *of that grown list*, so every row is as
- * wide as the widest one — which is the part that matters: a sticky element
- * is clamped to its own containing block, so a row only as wide as its own
- * text has nowhere to pin its badge and the badge just trails the name.
- */
-.tree :global(.ant-tree-list-holder-inner) {
-  width: max-content;
-  min-width: 100%;
-}
-
-.tree :global(.ant-tree-treenode) {
-  width: 100%;
-  background: var(--row-bg);
-}
-
-/*
- * The row highlight is ours, not antd's. antd paints it on the title alone,
- * which stops short of the pinned group and leaves a hole in it — and the
- * pinned group cannot inherit a colour it does not know. Naming the colour in
- * `--row-bg` lets both read from one place, and moving it up to the treenode
- * has it span the whole row rather than the text.
- */
-.tree :global(.ant-tree-treenode) {
-  --row-bg: var(--bg-raised);
-}
-
-.tree :global(.ant-tree-treenode:hover),
-.tree :global(.ant-tree-treenode-selected) {
-  --row-bg: var(--bg-sunk);
-}
-
-.tree :global(.ant-tree-node-content-wrapper),
-.tree :global(.ant-tree-node-content-wrapper:hover),
-.tree :global(.ant-tree-node-content-wrapper.ant-tree-node-selected) {
-  background: transparent;
-}
-
-/*
- * antd indents 24px per level and gives the expander another 24px. On a path
- * like `app/src/components/DiffPane/` that is most of a 280px sidebar spent on
- * whitespace, leaving the file names to ellipsize. Half the indent and a
- * tighter expander buy back roughly a level and a half of depth; the expander
- * keeps its own column so files still line up under the folders they are in.
- */
-.tree :global(.ant-tree-indent-unit) {
-  width: 12px;
-}
-
-.tree :global(.ant-tree-switcher) {
-  width: 16px;
-}
-
-.tree :global(.ant-tree-node-content-wrapper) {
-  flex: 1;
-}
-
-.tree :global(.ant-tree-title) {
-  display: block;
 }
