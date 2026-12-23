@@ -291,6 +291,7 @@ function numberHunks(text) {
 async function readFileDiff(entry, range, opts) {
   const paths = entry.status === "renamed" && entry.oldPath ? [entry.oldPath, entry.path] : [entry.path];
   const args = [
+    "--literal-pathspecs",
     "-c",
     "diff.suppressBlankEmpty=false",
     "diff",

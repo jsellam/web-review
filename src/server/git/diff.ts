@@ -100,7 +100,11 @@ export async function readFileDiff(
   // `--no-textconv` are `git diff` flags; `diff.suppressBlankEmpty` has no
   // flag, hence the `-c` override, which must precede the `diff` subcommand
   // to take effect.
+  // `--literal-pathspecs` because these are paths, not patterns: a route file
+  // named `[id].ts` would otherwise also match `i.ts` and `d.ts`, and bring
+  // their diffs along.
   const args = [
+    '--literal-pathspecs',
     '-c',
     'diff.suppressBlankEmpty=false',
     'diff',
