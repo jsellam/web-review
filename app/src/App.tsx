@@ -8,6 +8,7 @@ import { Resizer } from './components/Resizer/Resizer.js';
 import { countThreadsByFile } from './components/FileTree/tree.js';
 import { FileSection } from './components/FileSection/FileSection.js';
 import { SummaryPanel } from './components/SummaryPanel/SummaryPanel.js';
+import { DetachedThreads } from './components/CommentThread/DetachedThreads.js';
 import { DiffPane, type ViewMode } from './components/DiffPane/index.js';
 import { SubmitDrawer } from './components/SubmitDrawer/SubmitDrawer.js';
 import { pendingCount, useDraftStore } from './state/draft.js';
@@ -168,6 +169,7 @@ export function App({ api }: Props) {
                 summary={session.summary}
                 threadCount={session.threads.filter((t) => t.status === 'open').length}
               />
+              <DetachedThreads threads={session.threads} files={session.files} />
               {session.files.map((file) => (
                 <div id={`file-${file.path}`} key={file.path}>
                   <FileSection
