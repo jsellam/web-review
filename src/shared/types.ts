@@ -43,6 +43,8 @@ export interface ReviewState {
   version: 1;
   round: number;
   threads: Thread[];
+  /** Set once a round is approved: the review is over, and the next one starts afresh. */
+  approved?: boolean;
 }
 
 /** An inline note the agent leaves before the review opens. */

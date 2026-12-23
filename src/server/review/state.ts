@@ -83,6 +83,8 @@ const nowIso = () => new Date().toISOString();
 /**
  * Start a new round: bump the counter, relocate every thread against the
  * current file contents, then fold in the agent's replies and annotations.
+ * After an approval there is nothing to carry over: what comes next is another
+ * piece of work, so it starts again from round 1 with no threads.
  *
  * A reply or annotation that has nowhere to go is refused, all of them at once,
  * rather than dropped: the human would never see it and the agent would never
@@ -90,11 +92,12 @@ const nowIso = () => new Date().toISOString();
  * request.json and run again.
  */
 export async function openRound(
-  state: ReviewState,
+  previous: ReviewState,
   request: ReviewRequest,
   lookup: LinesLookup,
   now: () => string = nowIso,
 ): Promise<ReviewState> {
+  const state = previous.approved ? emptyState() : previous;
   const round = state.round + 1;
   const threads: Thread[] = [];
 
@@ -281,7 +284,8 @@ export async function applySubmission(
     });
   }
 
-  return { state: { ...state, threads }, unanchored };
+  const approved = payload.verdict === 'approve' ? { approved: true } : {};
+  return { state: { ...state, threads, ...approved }, unanchored };
 }
 
 function message(

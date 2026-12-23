@@ -603,7 +603,8 @@ function nextId(threads) {
   return `t${highest + 1}`;
 }
 var nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
-async function openRound(state, request, lookup, now = nowIso) {
+async function openRound(previous, request, lookup, now = nowIso) {
+  const state = previous.approved ? emptyState() : previous;
   const round = state.round + 1;
   const threads = [];
   for (const thread of state.threads) {
@@ -722,7 +723,8 @@ async function applySubmission(state, payload, lookup, now = nowIso) {
       messages: [message("user", state.round, comment.body, now)]
     });
   }
-  return { state: { ...state, threads }, unanchored };
+  const approved = payload.verdict === "approve" ? { approved: true } : {};
+  return { state: { ...state, threads, ...approved }, unanchored };
 }
 function message(author, round, body, now) {
   return { author, round, body, at: now() };

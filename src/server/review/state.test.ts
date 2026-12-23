@@ -365,6 +365,30 @@ describe('openRound', () => {
     expect(fileBack.threads[0]?.status).toBe('open');
   });
 
+  it('starts afresh once a round has been approved, leftovers included', async () => {
+    const annotated = request({ annotations: [{ file: 'a.ts', line: 1, side: 'new', body: 'q' }] });
+    const first = await openRound(emptyState(), annotated, lookup, now);
+    const { state: approved } = await applySubmission(first, submission({ verdict: 'approve' }), lookup, now);
+    expect(approved.threads).toHaveLength(1);
+
+    expect(await openRound(approved, request(), lookup, now)).toEqual({
+      version: 1,
+      round: 1,
+      threads: [],
+    });
+  });
+
+  it('carries threads over after any other verdict', async () => {
+    const annotated = request({ annotations: [{ file: 'a.ts', line: 1, side: 'new', body: 'q' }] });
+    const first = await openRound(emptyState(), annotated, lookup, now);
+    const { state: commented } = await applySubmission(first, submission({ verdict: 'comment' }), lookup, now);
+
+    expect(await openRound(commented, request(), lookup, now)).toMatchObject({
+      round: 2,
+      threads: [{ id: 't1' }],
+    });
+  });
+
   it('refuses an agent reply naming a thread id that does not exist', async () => {
     const opening = openRound(
       emptyState(),
