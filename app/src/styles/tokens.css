@@ -14,6 +14,7 @@
   --text-2: 12px;
   --text-3: 13px;
   --text-4: 15px;
+  --text-5: 18px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -23,45 +24,67 @@
 
   --radius-1: 4px;
   --radius-2: 6px;
-  --radius-3: 8px;
+  --radius-3: 10px;
 
-  /* Graphite.                     light        dark */
-  --bg:             light-dark(#ffffff,    #0d0e11);
-  --bg-raised:      light-dark(#fafbfc,    #131519);
-  --bg-sunk:        light-dark(#f1f2f5,    #0a0b0d);
+  /*
+   * Graphite.                     light        dark
+   *
+   * Four surfaces, one job each: the canvas everything rests on, cards and the
+   * diff (`--bg`), the chrome around them (`--bg-raised`), and wells cut into
+   * any of those (`--bg-sunk`).
+   */
+  --canvas:         light-dark(#f5f6f8,    #08090b);
+  --bg:             light-dark(#ffffff,    #0f1115);
+  --bg-raised:      light-dark(#fbfbfc,    #121419);
+  --bg-sunk:        light-dark(#f1f2f5,    #181b21);
+  --bg-selected:    light-dark(#ffffff,    #2b2f38);
+  --bg-tree-selected: light-dark(#e9ebfd,  #1f2238);
+  --scrim:          light-dark(rgba(20, 22, 26, 0.32), rgba(0, 0, 0, 0.6));
+  --bg-hover:       light-dark(rgba(20, 22, 26, 0.05), rgba(230, 232, 236, 0.07));
   --fg:             light-dark(#14161a,    #e6e8ec);
   --fg-muted:       light-dark(#3d434d,    #c3c7cf);
-  --fg-subtle:      light-dark(#8b909a,    #71767f);
+  --fg-subtle:      light-dark(#616874,    #8a909c);
   --border:         light-dark(#e6e8ec,    #22252b);
   --border-strong:  light-dark(#c9cdd4,    #33373f);
-  --accent:         light-dark(#4f57e0,    #6a72f2);
+  --accent:         light-dark(#4f57e0,    #5d65ec);
   --accent-fg:      light-dark(#ffffff,    #ffffff);
-  --accent-hover:   light-dark(#3f47c9,    #7f86f5);
+  --accent-hover:   light-dark(#3f47c9,    #6a72f2);
+  --accent-text:    light-dark(#4249cc,    #9aa0fa);
+  --accent-soft:    light-dark(#eef0fe,    rgba(106, 114, 242, 0.16));
+  --ring:           light-dark(rgba(79, 87, 224, 0.22), rgba(106, 114, 242, 0.32));
+
+  /* Elevation. In the dark a shadow barely shows, so the edge carries it. */
+  --shadow-1: 0 1px 2px light-dark(rgba(20, 22, 26, 0.05), rgba(0, 0, 0, 0.4));
+  --shadow-2: 0 1px 2px light-dark(rgba(20, 22, 26, 0.06), rgba(0, 0, 0, 0.4)),
+              0 4px 12px light-dark(rgba(20, 22, 26, 0.06), rgba(0, 0, 0, 0.35));
+  --shadow-3: 0 16px 48px light-dark(rgba(20, 22, 26, 0.18), rgba(0, 0, 0, 0.6));
+
+  --ease: 140ms cubic-bezier(0.2, 0, 0, 1);
 
   /* Diff — intensity level 2. */
   --add-bg:      light-dark(#ddf4e4, rgba(46, 160, 67, 0.26));
   --add-hl:      light-dark(#a9e8bb, rgba(63, 185, 80, 0.50));
   --add-gutter:  light-dark(#cbecd6, rgba(46, 160, 67, 0.38));
-  --add-fg:      light-dark(#1a7f37, #56d364);
+  --add-fg:      light-dark(#177532, #56d364);
   --del-bg:      light-dark(#fddfdd, rgba(248, 81, 73, 0.24));
   --del-hl:      light-dark(#f8b9b4, rgba(248, 81, 73, 0.48));
   --del-gutter:  light-dark(#fbd0cd, rgba(248, 81, 73, 0.34));
-  --del-fg:      light-dark(#cf222e, #ff7b72);
+  --del-fg:      light-dark(#c01f2a, #ff7b72);
 
   /*
    * File status. Add and delete reuse the diff palette so a file's badge and
    * its rows agree; modified and renamed have no diff equivalent, so they get
    * their own hues — amber for "changed", the accent blue for "moved".
    */
-  --mod-fg:      light-dark(#9a6700, #e3b341);
-  --mod-bg:      light-dark(#fff8c5, rgba(227, 179, 65, 0.18));
+  --mod-fg:      light-dark(#946300, #e3b341);
+  --mod-bg:      light-dark(#fff6d6, rgba(227, 179, 65, 0.16));
   --ren-fg:      light-dark(#4f57e0, #8b92f7);
   --ren-bg:      light-dark(#eceefe, rgba(139, 146, 247, 0.18));
 
   /* Syntax highlighting. */
   --syntax-keyword: light-dark(#7c3aed, #a78bfa);
-  --syntax-string:  light-dark(#0a7d5a, #7dd3a0);
-  --syntax-comment: light-dark(#a5aab3, #5c626c);
+  --syntax-string:  light-dark(#097552, #7dd3a0);
+  --syntax-comment: light-dark(#5e6570, #979eaa);
   --syntax-number:  light-dark(#0550ae, #79c0ff);
   --syntax-title:   light-dark(#6639ba, #d2a8ff);
   --syntax-attr:    light-dark(#0a3069, #7ee787);

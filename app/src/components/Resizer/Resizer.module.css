@@ -7,7 +7,7 @@
   grid-area: resizer;
   position: relative;
   cursor: col-resize;
-  background: var(--bg-raised);
+  background: linear-gradient(to right, var(--bg-raised) 50%, var(--canvas) 50%);
   touch-action: none;
 }
 
