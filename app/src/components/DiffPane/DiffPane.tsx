@@ -142,18 +142,27 @@ export function DiffPane({ api, file, mode, enabled, threads }: Props) {
             </div>
           );
         }}
-        renderWidgetLine={({ side, lineNumber, onClose }) => (
-          <div className={styles.row}>
-            <CommentComposer
-              onSubmit={(body) => {
-                const content = (side === SplitSide.old ? older : newer) ?? '';
-                setComment(file.path, sideOf(side), lineNumber, body, seenLine(content, lineNumber));
-                onClose();
-              }}
-              onCancel={onClose}
-            />
-          </div>
-        )}
+        renderWidgetLine={({ side, lineNumber, onClose }) => {
+          // A line holds one unsent comment. Opening "+" on it again edits
+          // that comment; an empty box would replace it with whatever is typed.
+          const key = draftKey(file.path, sideOf(side), lineNumber);
+          const existing = drafts[key];
+          return (
+            <div className={styles.row}>
+              <CommentComposer
+                key={key}
+                initialValue={existing?.body}
+                submitLabel={existing ? 'Save comment' : undefined}
+                onSubmit={(body) => {
+                  const content = (side === SplitSide.old ? older : newer) ?? '';
+                  setComment(file.path, sideOf(side), lineNumber, body, seenLine(content, lineNumber));
+                  onClose();
+                }}
+                onCancel={onClose}
+              />
+            </div>
+          );
+        }}
       />
       <OutdatedThreads threads={outdated} />
     </>
