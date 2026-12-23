@@ -236,15 +236,24 @@ describe('openRound', () => {
     ]);
   });
 
-  it('drops an annotation pointing at a line that does not exist', async () => {
-    const next = await openRound(
+  it('refuses annotations with nowhere to go, naming every one of them', async () => {
+    const opening = openRound(
       emptyState(),
-      request({ annotations: [{ file: 'a.ts', line: 99, side: 'new', body: 'x' }] }),
+      request({
+        annotations: [
+          { file: 'a.ts', line: 99, side: 'new', body: 'x' },
+          { file: 'a.ts', line: 1, side: 'new', body: 'fine' },
+          { file: 'gone.ts', line: 1, side: 'old', body: 'y' },
+        ],
+      }),
       lookup,
       now,
     );
 
-    expect(next.threads).toEqual([]);
+    await expect(opening).rejects.toThrow(
+      'annotations[0]: no line 99, a.ts has 3 lines on the new side; ' +
+        'annotations[2]: no line 1, gone.ts does not exist on the old side',
+    );
   });
 
   it('appends agent replies to existing threads', async () => {
@@ -356,15 +365,15 @@ describe('openRound', () => {
     expect(fileBack.threads[0]?.status).toBe('open');
   });
 
-  it('silently ignores an agent reply naming a thread id that does not exist', async () => {
-    const next = await openRound(
+  it('refuses an agent reply naming a thread id that does not exist', async () => {
+    const opening = openRound(
       emptyState(),
       request({ replies: [{ threadId: 'nope', body: 'x' }] }),
       lookup,
       now,
     );
 
-    expect(next.threads).toEqual([]);
+    await expect(opening).rejects.toThrow('replies[0]: there is no thread nope');
   });
 });
 

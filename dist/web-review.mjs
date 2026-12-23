@@ -627,13 +627,23 @@ async function openRound(state, request, lookup, now = nowIso) {
       }
     });
   }
-  for (const reply of request.replies) {
+  const problems = [];
+  for (const [index, reply] of request.replies.entries()) {
     const thread = threads.find((t) => t.id === reply.threadId);
-    if (thread) thread.messages = [...thread.messages, message("agent", round, reply.body, now)];
+    if (!thread) {
+      problems.push(`replies[${index}]: there is no thread ${reply.threadId}`);
+      continue;
+    }
+    thread.messages = [...thread.messages, message("agent", round, reply.body, now)];
   }
-  for (const annotation of request.annotations) {
-    const lines = await lookup(annotation.file, annotation.side);
-    if (!lines || lines[annotation.line - 1] === void 0) continue;
+  for (const [index, annotation] of request.annotations.entries()) {
+    const { file, line, side } = annotation;
+    const lines = await lookup(file, side);
+    if (!lines || lines[line - 1] === void 0) {
+      const why = lines ? `has ${lines.length} lines` : "does not exist";
+      problems.push(`annotations[${index}]: no line ${line}, ${file} ${why} on the ${side} side`);
+      continue;
+    }
     threads.push({
       id: nextId(threads),
       file: annotation.file,
@@ -642,6 +652,9 @@ async function openRound(state, request, lookup, now = nowIso) {
       status: "open",
       messages: [message("agent", round, annotation.body, now)]
     });
+  }
+  if (problems.length > 0) {
+    throw new RequestError(`request.json was not used \u2014 ${problems.join("; ")}`);
   }
   return { version: 1, round, threads };
 }

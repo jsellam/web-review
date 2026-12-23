@@ -48,6 +48,25 @@ describe('the CLI, opening a review', () => {
     expect(survived.summary).toBe('keep me');
   });
 
+  it('leaves request.json in place when an annotation points nowhere, and says which', async () => {
+    await repo.write('src/auth.ts', 'export function sign() {\n  return 2;\n}\n');
+    const stateDir = join(repo.dir, '.git', 'web-review');
+    const request = join(stateDir, 'request.json');
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      request,
+      JSON.stringify({ annotations: [{ file: 'src/auth.ts', line: 99, side: 'new', body: 'x' }] }),
+      'utf8',
+    );
+
+    const result = await cli(['--no-open', '--timeout', '0']);
+
+    expect(result.status).toBe('error');
+    expect(result.message).toContain('annotations[0]: no line 99');
+    expect(await readFile(request, 'utf8')).toContain('src/auth.ts');
+    await expect(readFile(join(stateDir, 'state.json'), 'utf8')).rejects.toThrow();
+  });
+
   it('errors outside a git repository', async () => {
     const { stdout } = await run(process.execPath, [CLI], { cwd: '/tmp' })
       .catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));

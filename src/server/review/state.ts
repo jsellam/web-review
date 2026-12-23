@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { contextHash, makeAnchor, relocate } from './anchor.js';
-import { isENOENT } from './request.js';
+import { isENOENT, RequestError } from './request.js';
 import type {
   Message,
   MessageRef,
@@ -83,6 +83,11 @@ const nowIso = () => new Date().toISOString();
 /**
  * Start a new round: bump the counter, relocate every thread against the
  * current file contents, then fold in the agent's replies and annotations.
+ *
+ * A reply or annotation that has nowhere to go is refused, all of them at once,
+ * rather than dropped: the human would never see it and the agent would never
+ * know. Nothing has been written at this point, so the agent can fix
+ * request.json and run again.
  */
 export async function openRound(
   state: ReviewState,
@@ -117,14 +122,25 @@ export async function openRound(
     });
   }
 
-  for (const reply of request.replies) {
+  const problems: string[] = [];
+
+  for (const [index, reply] of request.replies.entries()) {
     const thread = threads.find((t) => t.id === reply.threadId);
-    if (thread) thread.messages = [...thread.messages, message('agent', round, reply.body, now)];
+    if (!thread) {
+      problems.push(`replies[${index}]: there is no thread ${reply.threadId}`);
+      continue;
+    }
+    thread.messages = [...thread.messages, message('agent', round, reply.body, now)];
   }
 
-  for (const annotation of request.annotations) {
-    const lines = await lookup(annotation.file, annotation.side);
-    if (!lines || lines[annotation.line - 1] === undefined) continue;
+  for (const [index, annotation] of request.annotations.entries()) {
+    const { file, line, side } = annotation;
+    const lines = await lookup(file, side);
+    if (!lines || lines[line - 1] === undefined) {
+      const why = lines ? `has ${lines.length} lines` : 'does not exist';
+      problems.push(`annotations[${index}]: no line ${line}, ${file} ${why} on the ${side} side`);
+      continue;
+    }
 
     threads.push({
       id: nextId(threads),
@@ -134,6 +150,10 @@ export async function openRound(
       status: 'open',
       messages: [message('agent', round, annotation.body, now)],
     });
+  }
+
+  if (problems.length > 0) {
+    throw new RequestError(`request.json was not used — ${problems.join('; ')}`);
   }
 
   return { version: 1, round, threads };
