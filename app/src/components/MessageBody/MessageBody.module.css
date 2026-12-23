@@ -1,0 +1,7 @@
+/* Comments are plain text, often with code pasted in: keep the line breaks and
+   indentation as written, and still wrap rather than widen the diff. */
+.body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

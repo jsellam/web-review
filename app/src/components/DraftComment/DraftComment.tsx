@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Button, Card, Space, Typography } from 'antd';
+import { Button, Card, Space } from 'antd';
 import { CommentComposer } from '../CommentComposer/CommentComposer.js';
+import { MessageBody } from '../MessageBody/MessageBody.js';
 import { draftKey, useDraftStore, type Draft } from '../../state/draft.js';
 
 interface Props {
@@ -42,7 +43,7 @@ export function DraftComment({ draft }: Props) {
   return (
     <Card size="small" type="inner" title="Your comment (not sent yet)" style={{ margin: '8px 0' }}>
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
-        <Typography.Paragraph style={{ marginBottom: 0 }}>{draft.body}</Typography.Paragraph>
+        <MessageBody>{draft.body}</MessageBody>
         <Space>
           <Button size="small" onClick={() => setEditing(true)}>
             Edit
