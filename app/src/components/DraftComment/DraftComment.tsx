@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Button, Card, Space } from 'antd';
 import { CommentComposer } from '../CommentComposer/CommentComposer.js';
 import { MessageBody } from '../MessageBody/MessageBody.js';
+import { Button } from '../ui/Button.js';
 import { draftKey, useDraftStore, type Draft } from '../../state/draft.js';
+import styles from './DraftComment.module.css';
 
 interface Props {
   draft: Draft;
@@ -41,22 +42,23 @@ export function DraftComment({ draft }: Props) {
   }
 
   return (
-    <Card size="small" type="inner" title="Your comment (not sent yet)" style={{ margin: '8px 0' }}>
-      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+    <section className={styles.draft}>
+      <header className={styles.header}>
+        <span className={styles.title}>Your comment (not sent yet)</span>
+        <Button variant="quiet" onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+        <Button
+          variant="quiet"
+          danger
+          onClick={() => removeComment(draftKey(draft.file, draft.side, draft.line))}
+        >
+          Delete
+        </Button>
+      </header>
+      <div className={styles.body}>
         <MessageBody>{draft.body}</MessageBody>
-        <Space>
-          <Button size="small" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-          <Button
-            size="small"
-            danger
-            onClick={() => removeComment(draftKey(draft.file, draft.side, draft.line))}
-          >
-            Delete
-          </Button>
-        </Space>
-      </Space>
-    </Card>
+      </div>
+    </section>
   );
 }

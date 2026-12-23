@@ -1,5 +1,6 @@
-import { Alert, Card, Typography } from 'antd';
 import Markdown from 'react-markdown';
+import { Icon } from '../ui/Icon.js';
+import styles from './SummaryPanel.module.css';
 
 interface Props {
   summary: string;
@@ -10,21 +11,19 @@ export function SummaryPanel({ summary, threadCount }: Props) {
   if (!summary && threadCount === 0) return null;
 
   return (
-    <Card size="small" style={{ marginBottom: 16 }}>
+    <section className={styles.panel}>
       {summary ? (
-        <Typography>
+        <div className={styles.prose}>
           <Markdown>{summary}</Markdown>
-        </Typography>
+        </div>
       ) : null}
 
       {threadCount > 0 ? (
-        <Alert
-          type="warning"
-          showIcon
-          message={`${threadCount} point${threadCount === 1 ? '' : 's'} to confirm`}
-          style={{ marginTop: summary ? 12 : 0 }}
-        />
+        <p className={styles.points}>
+          <Icon name="warning" />
+          <span>{`${threadCount} point${threadCount === 1 ? '' : 's'} to confirm`}</span>
+        </p>
       ) : null}
-    </Card>
+    </section>
   );
 }

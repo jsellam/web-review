@@ -1,0 +1,15 @@
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 99px;
+  font-size: var(--text-1);
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.neutral { background: var(--bg-sunk); color: var(--fg-subtle); }
+.accent  { background: var(--accent-soft); color: var(--accent-text); }
+.add     { background: var(--add-bg); color: var(--add-fg); }
+.mod     { background: var(--mod-bg); color: var(--mod-fg); }
+.del     { background: var(--del-bg); color: var(--del-fg); }

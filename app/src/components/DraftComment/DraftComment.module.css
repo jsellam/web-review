@@ -1,0 +1,34 @@
+/* The accent edge is what tells it from a comment that has been sent. */
+.draft {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-3);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+  overflow: clip;
+}
+
+.draft::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-1) 0 var(--space-4);
+}
+
+.title {
+  flex: 1;
+  color: var(--accent-text);
+  font-size: var(--text-2);
+  font-weight: 500;
+}
+
+.body {
+  padding: 2px var(--space-3) var(--space-3) var(--space-4);
+}

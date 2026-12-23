@@ -1,0 +1,117 @@
+/*
+ * `clip`, not `hidden`: both round the diff's corners off, but `hidden` would
+ * make this a scroll container and the sticky header would stick to it instead
+ * of to the page.
+ */
+.file {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-3);
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  overflow: clip;
+}
+
+/*
+ * Which file you are in stays readable however long the file is. Sticky offsets
+ * count from inside the scroll container's padding, hence the negative one: it
+ * is that padding, taken back.
+ */
+.header {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  background: var(--bg-raised);
+}
+
+.open {
+  border-bottom: 1px solid var(--border);
+}
+
+.toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--fg-subtle);
+  transition: background var(--ease);
+}
+
+.toggle:hover:not(:disabled) { background: var(--bg-hover); }
+.toggle:disabled { opacity: 0.4; }
+.toggle svg { transition: transform var(--ease); }
+.open .toggle svg { transform: rotate(90deg); }
+
+.path {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The old path gives way first: the current one is what identifies the file. */
+.renamed {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+}
+
+.stat {
+  display: flex;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.additions { color: var(--add-fg); }
+.deletions { color: var(--del-fg); }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+  cursor: pointer;
+}
+
+.check:hover { color: var(--fg); }
+
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.viewed .path { color: var(--fg-subtle); font-weight: 500; }
+
+.binary {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+}

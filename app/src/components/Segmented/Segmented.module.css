@@ -33,11 +33,18 @@
   border-radius: var(--radius-1);
   font-size: var(--text-2);
   color: var(--fg-subtle);
+  cursor: pointer;
+  transition: background var(--ease), color var(--ease);
+}
+
+.face:hover {
+  color: var(--fg);
 }
 
 .input:checked + .face {
-  background: var(--bg);
+  background: var(--bg-selected);
   color: var(--fg);
+  box-shadow: var(--shadow-1);
 }
 
 .input:focus-visible + .face {

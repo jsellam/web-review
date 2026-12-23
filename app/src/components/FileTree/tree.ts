@@ -1,9 +1,8 @@
 import type { FileEntry, FileStatus, Thread } from '../../../../src/shared/types.js';
 
 /**
- * One row of the sidebar tree. Deliberately not antd's `DataNode`: this module
- * stays pure and free of JSX, and `FileTree` turns these into nodes with a
- * rendered title. `status` is null for a directory, which has none.
+ * One entry of the sidebar tree. This module stays pure and free of JSX;
+ * `FileTree` does the rendering. `status` is null for a directory, which has none.
  */
 export interface FileTreeNode {
   key: string;
@@ -71,6 +70,26 @@ function freeze(node: MutableNode, counts: Record<string, number>): FileTreeNode
     count: counts[child.key] ?? 0,
     children: child.isLeaf ? [] : freeze(child, counts),
   }));
+}
+
+export interface TreeRow {
+  node: FileTreeNode;
+  /** 1 at the root, as `aria-level` counts. */
+  level: number;
+  parent: string | null;
+}
+
+/** The rows on screen, top to bottom: everything not under a closed directory. */
+export function visibleRows(
+  nodes: FileTreeNode[],
+  closed: ReadonlySet<string>,
+  level = 1,
+  parent: string | null = null,
+): TreeRow[] {
+  return nodes.flatMap((node) => [
+    { node, level, parent },
+    ...(closed.has(node.key) ? [] : visibleRows(node.children, closed, level + 1, node.key)),
+  ]);
 }
 
 /** Directories first, then files, each group alphabetical — the GitHub ordering. */

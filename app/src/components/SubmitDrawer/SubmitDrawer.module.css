@@ -1,0 +1,148 @@
+/*
+ * A native modal <dialog>: the focus trap, Escape and the inert page behind it
+ * come from the browser. It only has to look like a panel and slide.
+ */
+.drawer {
+  position: fixed;
+  inset: var(--space-2) var(--space-2) var(--space-2) auto;
+  width: min(420px, calc(100vw - 2 * var(--space-2)));
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-3);
+  opacity: 0;
+  transform: translateX(24px);
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.2, 0, 0, 1),
+    display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+
+.drawer[open] {
+  opacity: 1;
+  transform: none;
+}
+
+.drawer::backdrop {
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+
+.drawer[open]::backdrop { opacity: 1; }
+
+@starting-style {
+  .drawer[open] { opacity: 0; transform: translateX(24px); }
+  .drawer[open]::backdrop { opacity: 0; }
+}
+
+/* Fills the dialog, so a press that lands on the dialog itself is the backdrop. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-3) var(--space-3) 20px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.pending {
+  margin: 2px 0 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-1) 20px var(--space-4);
+  overflow: auto;
+}
+
+.verdicts {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+  font-weight: 500;
+}
+
+.verdict {
+  display: flex;
+  gap: 10px;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2);
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+
+.verdict:hover { background: var(--bg-hover); }
+
+.verdict:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.verdict:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.verdict input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  outline: none;
+}
+
+.choice {
+  display: block;
+  font-weight: 500;
+}
+
+.hint {
+  display: block;
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+}
+
+.footer {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) 20px var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.submit {
+  width: 100%;
+  height: 36px;
+  font-size: var(--text-3);
+}

@@ -1,8 +1,18 @@
-import { useState } from 'react';
-import { Alert, Button, Drawer, Input, Radio, Space, Typography } from 'antd';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '../ui/Button.js';
+import { Icon } from '../ui/Icon.js';
+import { Notice } from '../ui/Notice.js';
+import { TextArea } from '../ui/TextArea.js';
 import { buildSubmit, useDraftStore } from '../../state/draft.js';
 import { ApiError, type ReviewApi } from '../../api/client.js';
 import type { NewComment, Verdict } from '../../../../src/shared/types.js';
+import styles from './SubmitDrawer.module.css';
+
+const VERDICTS: { value: Verdict; label: string; hint: string }[] = [
+  { value: 'approve', label: 'Approve', hint: 'Good as it is. The agent stops here.' },
+  { value: 'request_changes', label: 'Request changes', hint: 'The agent works through your comments.' },
+  { value: 'comment', label: 'Comment', hint: 'Feedback without a decision.' },
+];
 
 interface Props {
   api: ReviewApi;
@@ -29,6 +39,20 @@ function describeDrafts(
 }
 
 export function SubmitDrawer({ api, open, onClose, onSubmitted }: Props) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const overall = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (open && !dialog.current?.open) {
+      dialog.current?.showModal();
+      // Left alone the browser would focus the close button, which comes first.
+      overall.current?.focus();
+    } else if (!open && dialog.current?.open) {
+      dialog.current.close();
+    }
+  }, [open]);
+
   const [verdict, setVerdict] = useState<Verdict>('comment');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,46 +91,88 @@ export function SubmitDrawer({ api, open, onClose, onSubmitted }: Props) {
   };
 
   return (
-    <Drawer title="Submit review" open={open} onClose={onClose} width={420}>
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Typography.Text type="secondary">
-          {describeDrafts(
-            Object.keys(comments).length,
-            Object.keys(replies).length,
-            Object.keys(resolved).length,
-            Object.keys(deletions).length,
-          )}
-        </Typography.Text>
+    <dialog
+      ref={dialog}
+      className={styles.drawer}
+      aria-labelledby={`${id}-title`}
+      onClose={onClose}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className={styles.panel}>
+        <header className={styles.header}>
+          <div>
+            <h2 id={`${id}-title`} className={styles.title}>
+              Submit review
+            </h2>
+            <p className={styles.pending}>
+              {describeDrafts(
+                Object.keys(comments).length,
+                Object.keys(replies).length,
+                Object.keys(resolved).length,
+                Object.keys(deletions).length,
+              )}
+            </p>
+          </div>
+          <Button variant="quiet" square aria-label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </Button>
+        </header>
 
-        <Input.TextArea
-          rows={4}
-          value={general}
-          placeholder="Overall comment (optional)"
-          onChange={(event) => setGeneral(event.target.value)}
-        />
-
-        <Radio.Group value={verdict} onChange={(event) => setVerdict(event.target.value)}>
-          <Space direction="vertical">
-            <Radio value="approve">Approve</Radio>
-            <Radio value="request_changes">Request changes</Radio>
-            <Radio value="comment">Comment</Radio>
-          </Space>
-        </Radio.Group>
-
-        {typing ? (
-          <Alert
-            type="warning"
-            showIcon
-            message="A comment is still being written. Add it first, or it will not be sent."
+        <div className={styles.body}>
+          <TextArea
+            ref={overall}
+            rows={5}
+            value={general}
+            placeholder="Overall comment (optional)"
+            onChange={(event) => setGeneral(event.target.value)}
           />
-        ) : null}
 
-        {error ? <Alert type="error" message={error} showIcon /> : null}
+          <fieldset className={styles.verdicts}>
+            <legend className={styles.legend}>Verdict</legend>
+            {VERDICTS.map((option) => (
+              <label key={option.value} className={styles.verdict}>
+                <input
+                  type="radio"
+                  name="verdict"
+                  value={option.value}
+                  checked={verdict === option.value}
+                  onChange={() => setVerdict(option.value)}
+                  aria-labelledby={`${id}-${option.value}`}
+                  aria-describedby={`${id}-${option.value}-hint`}
+                />
+                <span>
+                  <span id={`${id}-${option.value}`} className={styles.choice}>
+                    {option.label}
+                  </span>
+                  <span id={`${id}-${option.value}-hint`} className={styles.hint}>
+                    {option.hint}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
 
-        <Button type="primary" loading={sending} disabled={sending} onClick={() => void send()}>
-          Submit review
-        </Button>
-      </Space>
-    </Drawer>
+        <footer className={styles.footer}>
+          {typing ? (
+            <Notice tone="warning">
+              A comment is still being written. Add it first, or it will not be sent.
+            </Notice>
+          ) : null}
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <Button
+            variant="primary"
+            className={styles.submit}
+            disabled={sending}
+            aria-busy={sending}
+            onClick={() => void send()}
+          >
+            Submit review
+          </Button>
+        </footer>
+      </div>
+    </dialog>
   );
 }
