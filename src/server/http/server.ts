@@ -221,6 +221,10 @@ export async function removeServerRecord(stateDir: string): Promise<void> {
  * A record can outlive its process (a crash, a reboot, a recycled pid). Check
  * the pid is still there, then confirm something is actually answering on the
  * port with the recorded token — both checks, not either.
+ *
+ * It asks `/api/ping` and not `/api/session`, which runs git: a git failure, or
+ * a repository slow enough to outlast the timeout, would report a healthy
+ * server as dead and orphan it with the review still open in it.
  */
 export async function isServerAlive(record: ServerRecord): Promise<boolean> {
   try {
@@ -235,7 +239,7 @@ export async function isServerAlive(record: ServerRecord): Promise<boolean> {
   // alive but wedged (pid present, port unresponsive) would hang this check
   // forever — and the re-attach path in cli.ts awaits it before printing
   // anything, so a hang here is silence to the agent, worse than `pending`.
-  const response = await fetch(`http://127.0.0.1:${record.port}/api/session`, {
+  const response = await fetch(`http://127.0.0.1:${record.port}/api/ping`, {
     headers: { 'x-review-token': record.token },
     signal: AbortSignal.timeout(5000),
   }).catch(() => null);

@@ -71,6 +71,12 @@ export async function handleApi(
   }
 
   try {
+    // Liveness only, and deliberately free of any work: see `isServerAlive`.
+    if (req.method === 'GET' && url.pathname === '/api/ping') {
+      res.writeHead(204).end();
+      return true;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/session') {
       sendJson(res, 200, await deps.getSession());
       return true;

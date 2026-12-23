@@ -106,6 +106,30 @@ describe('isServerAlive', () => {
   }, 8000);
 });
 
+describe('isServerAlive, against a real server', () => {
+  it('does not depend on the session being readable', async () => {
+    await handle.close();
+    handle = await startServer({
+      staticRoot: dir,
+      stateDir: dir,
+      port: 0,
+      token,
+      getSession: async () => {
+        throw new Error('git is not on the PATH');
+      },
+      getFile: async () => null,
+      onSubmit: async () => ({ unanchored: [] }),
+    });
+
+    expect(await isServerAlive((await readServerRecord(dir))!)).toBe(true);
+  });
+
+  it('is false when another server answers with a different token', async () => {
+    const record = (await readServerRecord(dir))!;
+    expect(await isServerAlive({ ...record, token: makeToken() })).toBe(false);
+  });
+});
+
 describe('startServer', () => {
   it('listens on an OS-assigned loopback port and records itself', async () => {
     expect(handle.port).toBeGreaterThan(0);

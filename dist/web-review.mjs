@@ -805,6 +805,10 @@ async function handleApi(req, res, deps) {
     return true;
   }
   try {
+    if (req.method === "GET" && url.pathname === "/api/ping") {
+      res.writeHead(204).end();
+      return true;
+    }
     if (req.method === "GET" && url.pathname === "/api/session") {
       sendJson(res, 200, await deps.getSession());
       return true;
@@ -1027,7 +1031,7 @@ async function isServerAlive(record) {
   } catch {
     return false;
   }
-  const response = await fetch(`http://127.0.0.1:${record.port}/api/session`, {
+  const response = await fetch(`http://127.0.0.1:${record.port}/api/ping`, {
     headers: { "x-review-token": record.token },
     signal: AbortSignal.timeout(5e3)
   }).catch(() => null);

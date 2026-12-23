@@ -10,7 +10,7 @@
 
 The server is deliberately thin: it shells out to `git`, serves `app/dist`, and
 exposes three JSON endpoints (`GET /api/session`, `GET /api/file`,
-`POST /api/review`). Diff rendering, highlighting and layout all live in the
+`POST /api/review`) plus `GET /api/ping` for the CLI's liveness check. Diff rendering, highlighting and layout all live in the
 browser bundle.
 
 - `src/shared/` — the JSON contract (`types.ts`, `protocol.ts`), imported by both halves.
