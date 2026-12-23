@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { Card, Checkbox, Empty, Space, Tag, Typography } from 'antd';
-import { DownOutlined, RightOutlined } from '@ant-design/icons';
+import { Icon } from '../ui/Icon.js';
+import { Tag } from '../ui/Tag.js';
 import type { FileEntry } from '../../../../src/shared/types.js';
+import styles from './FileSection.module.css';
 
 /** Above this many changed lines a file starts collapsed, per the spec. */
 const LARGE_FILE_LINES = 1000;
@@ -19,49 +20,54 @@ export function FileSection({ file, viewed, onViewedChange, children }: Props) {
   const open = !viewed && !collapsed;
 
   return (
-    <Card
-      size="small"
-      style={{ marginBottom: 16, opacity: viewed ? 0.6 : 1 }}
-      title={
-        <Space>
-          <span
-            role="button"
-            tabIndex={0}
-            aria-label={collapsed ? 'Expand file' : 'Collapse file'}
-            onClick={() => setCollapsed((value) => !value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                setCollapsed((value) => !value);
-              } else if (event.key === ' ') {
-                // Prevent the page from scrolling on Space, like a native button.
-                event.preventDefault();
-                setCollapsed((value) => !value);
-              }
-            }}
-          >
-            {collapsed ? <RightOutlined /> : <DownOutlined />}
-          </span>
-          <Typography.Text strong>{file.path}</Typography.Text>
-          {file.status === 'renamed' && file.oldPath ? (
+    <section className={`${styles.file} ${viewed ? styles.viewed : ''}`}>
+      <header className={`${styles.header} ${open ? styles.open : ''}`}>
+        {/* A viewed file is closed by its checkbox, so that is what reopens it. */}
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-label={open ? 'Collapse file' : 'Expand file'}
+          aria-expanded={open}
+          disabled={viewed}
+          onClick={() => setCollapsed((value) => !value)}
+        >
+          <Icon name="chevron" />
+        </button>
+
+        <span className={styles.path} title={file.path}>
+          {file.path}
+        </span>
+        {file.status === 'renamed' && file.oldPath ? (
+          <span className={styles.renamed} title={file.oldPath}>
             <Tag>renamed from {file.oldPath}</Tag>
-          ) : null}
-        </Space>
-      }
-      extra={
-        <Space>
-          <Typography.Text type="success">+{file.additions}</Typography.Text>
-          <Typography.Text type="danger">-{file.deletions}</Typography.Text>
-          <Checkbox checked={viewed} onChange={(e) => onViewedChange(e.target.checked)}>
+          </span>
+        ) : null}
+
+        <span className={styles.end}>
+          {file.binary ? null : (
+            <span className={styles.stat}>
+              <span className={styles.additions}>+{file.additions}</span>
+              <span className={styles.deletions}>-{file.deletions}</span>
+            </span>
+          )}
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={viewed}
+              onChange={(event) => onViewedChange(event.target.checked)}
+            />
             Viewed
-          </Checkbox>
-        </Space>
-      }
-    >
-      {open
-        ? file.binary
-          ? <Empty description="Binary file not shown" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-          : children
-        : null}
-    </Card>
+          </label>
+        </span>
+      </header>
+
+      {open ? (
+        file.binary ? (
+          <p className={styles.binary}>Binary file not shown</p>
+        ) : (
+          children
+        )
+      ) : null}
+    </section>
   );
 }
