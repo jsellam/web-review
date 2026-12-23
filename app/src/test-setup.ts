@@ -75,3 +75,7 @@ Element.prototype.getBoundingClientRect = (() => ({
     return {};
   },
 })) as typeof Element.prototype.getBoundingClientRect;
+
+// jsdom only lets a pointer be captured while it is physically down, which a
+// pointerdown fired by a test never is: it would throw NotFoundError.
+Element.prototype.setPointerCapture = () => {};

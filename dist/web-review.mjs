@@ -29,6 +29,9 @@ var GitError = class extends Error {
     this.code = code;
     this.name = "GitError";
   }
+  args;
+  stderr;
+  code;
 };
 async function git(args, opts) {
   return gitRaw(args, opts).then((out) => out.replace(/\n$/, ""));
