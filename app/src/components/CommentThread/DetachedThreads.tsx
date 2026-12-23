@@ -1,6 +1,6 @@
-import { Card, Typography } from 'antd';
 import { CommentThread } from './CommentThread.js';
 import type { FileEntry, Thread } from '../../../../src/shared/types.js';
+import styles from './CommentThread.module.css';
 
 interface Props {
   threads: Thread[];
@@ -18,15 +18,18 @@ export function DetachedThreads({ threads, files }: Props) {
   if (detached.length === 0) return null;
 
   return (
-    <Card size="small" title="Comments on files outside this diff" style={{ marginBottom: 16 }}>
-      {detached.map((thread) => (
-        <div key={thread.id}>
-          <Typography.Text code>
-            {thread.file}:{thread.anchor.line}
-          </Typography.Text>
-          <CommentThread thread={thread} />
-        </div>
-      ))}
-    </Card>
+    <section className={styles.detached}>
+      <h2 className={styles.heading}>Comments on files outside this diff</h2>
+      <div className={styles.stack}>
+        {detached.map((thread) => (
+          <div key={thread.id}>
+            <code className={styles.where}>
+              {thread.file}:{thread.anchor.line}
+            </code>
+            <CommentThread thread={thread} />
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

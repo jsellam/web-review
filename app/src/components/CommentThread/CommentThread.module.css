@@ -1,3 +1,158 @@
+.thread {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-3);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.messages {
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+}
+
+.message {
+  position: relative;
+  display: flex;
+  gap: 10px;
+}
+
+/* The next message hangs off this one's avatar: a thread, not a list. */
+.message + .message {
+  margin-top: var(--space-4);
+}
+
+.message:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: -12px;
+  left: 11.5px;
+  width: 1px;
+  background: var(--border);
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-sunk);
+  color: var(--fg-subtle);
+}
+
+.avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.agent {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.said {
+  flex: 1;
+  min-width: 0;
+}
+
+.author {
+  display: block;
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+  line-height: 24px;
+}
+
+/* Always there for the keyboard and for touch; just quieter until needed. */
+.remove {
+  margin: -2px -4px 0 0;
+  opacity: 0.55;
+}
+
+.message:hover .remove,
+.remove:focus-visible {
+  opacity: 1;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.last {
+  margin-left: auto;
+}
+
+.composer {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.composer > * {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.outdated {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.outdated > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.outdated > summary::-webkit-details-marker { display: none; }
+.outdated > summary svg { transition: transform var(--ease); }
+.outdated[open] > summary svg { transform: rotate(90deg); }
+
+.stack {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 760px;
+  padding: var(--space-1) var(--space-3) var(--space-3);
+}
+
+.detached {
+  margin-bottom: var(--space-4);
+}
+
+.detached .stack {
+  padding: 0;
+}
+
+.heading {
+  margin: 0 0 var(--space-2);
+  color: var(--fg-subtle);
+  font-size: var(--text-2);
+  font-weight: 500;
+}
+
+.where {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--fg-muted);
+  font-size: var(--text-2);
+}
+
 /*
  * A message staged for deletion stays visible until the review is submitted —
  * nothing is destroyed while it can still be undone, so the reviewer can see

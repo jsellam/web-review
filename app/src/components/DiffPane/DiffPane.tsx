@@ -108,6 +108,7 @@ export function DiffPane({ api, file, mode, enabled, threads }: Props) {
       <DiffView
         diffFile={diffFile}
         diffViewHighlight
+        diffViewFontSize={13}
         diffViewWrap={false}
         diffViewTheme={theme}
         diffViewMode={mode === 'split' ? DiffModeEnum.Split : DiffModeEnum.Unified}

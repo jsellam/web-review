@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react';
-import { Button, Input, Space } from 'antd';
+import { Button } from '../ui/Button.js';
+import { TextArea } from '../ui/TextArea.js';
 import { useDraftStore } from '../../state/draft.js';
+import styles from './CommentComposer.module.css';
 
 interface Props {
   initialValue?: string;
@@ -30,22 +32,22 @@ export function CommentComposer({
   }, [id, typing, setTyping]);
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={8}>
-      <Input.TextArea
+    <div className={styles.composer}>
+      <TextArea
         autoFocus
         rows={3}
         value={value}
         placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}
       />
-      <Space>
-        <Button type="primary" size="small" disabled={empty} onClick={() => onSubmit(value)}>
-          {submitLabel}
-        </Button>
-        <Button size="small" onClick={onCancel}>
+      <div className={styles.actions}>
+        <Button variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
-      </Space>
-    </Space>
+        <Button variant="primary" disabled={empty} onClick={() => onSubmit(value)}>
+          {submitLabel}
+        </Button>
+      </div>
+    </div>
   );
 }
