@@ -18,7 +18,7 @@ afterEach(() => {
   useDraftStore.getState().reset();
 });
 
-// jsdom has no matchMedia; AntD's ConfigProvider and useIsDark both call it.
+// jsdom has no matchMedia; theme.tsx calls it.
 window.matchMedia ??= ((query: string) => ({
   matches: false,
   media: query,
@@ -79,3 +79,13 @@ Element.prototype.getBoundingClientRect = (() => ({
 // jsdom only lets a pointer be captured while it is physically down, which a
 // pointerdown fired by a test never is: it would throw NotFoundError.
 Element.prototype.setPointerCapture = () => {};
+
+// jsdom knows <dialog> but not how to open or close one. The focus trap, Escape
+// and the backdrop are the browser's own and are not covered here.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open');
+  this.dispatchEvent(new Event('close'));
+};
