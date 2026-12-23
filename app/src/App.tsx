@@ -198,6 +198,8 @@ export function App({ api }: Props) {
         onClose={() => setDrawerOpen(false)}
         onSubmitted={(droppedComments) => {
           setUnanchored(droppedComments);
+          // It has all been sent: nothing to restore if this page is reloaded.
+          useDraftStore.getState().reset();
           setDrawerOpen(false);
           setDone(true);
         }}

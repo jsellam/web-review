@@ -40,7 +40,8 @@ export function deletionKey(threadId: string, index: number): string {
   return `${threadId}#${index}`;
 }
 
-const EMPTY = {
+/** A review with nothing in it. These fields are the draft; the rest is methods. */
+export const EMPTY = {
   comments: {} as Record<string, Draft>,
   replies: {} as Record<string, string>,
   resolved: {} as Record<string, boolean>,
@@ -48,6 +49,9 @@ const EMPTY = {
   general: '',
   viewed: {} as Record<string, boolean>,
 };
+
+export type DraftFields = typeof EMPTY;
+export const DRAFT_FIELDS = Object.keys(EMPTY) as (keyof DraftFields)[];
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record;
