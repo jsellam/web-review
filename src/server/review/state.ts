@@ -199,6 +199,19 @@ function applyDeletions(threads: Thread[], deletions: MessageRef[]): Thread[] {
   return result;
 }
 
+/**
+ * The line a new comment belongs on now, or null when it is gone. The reviewer
+ * commented on the file as their page loaded it, which may no longer be the
+ * file on disk, so what they saw is looked up rather than trusting the number.
+ */
+function lineOf(comment: NewComment, lines: string[]): number | null {
+  const { line, seen } = comment;
+  if (!seen) return lines[line - 1] === undefined ? null : line;
+
+  const context = contextHash([seen.before, seen.text, seen.after], 1);
+  return relocate({ line, content: seen.text, contextHash: context }, lines).line;
+}
+
 /** Fold the human's submission into the state. New comments are anchored here. */
 export async function applySubmission(
   state: ReviewState,
@@ -232,7 +245,8 @@ export async function applySubmission(
 
   for (const comment of payload.newComments) {
     const lines = await lookup(comment.file, comment.side);
-    if (!lines || lines[comment.line - 1] === undefined) {
+    const line = lines && lineOf(comment, lines);
+    if (!lines || line === null) {
       unanchored.push(comment);
       continue;
     }
@@ -241,7 +255,7 @@ export async function applySubmission(
       id: nextId(threads),
       file: comment.file,
       side: comment.side,
-      anchor: makeAnchor(lines, comment.line),
+      anchor: makeAnchor(lines, line),
       status: 'open',
       messages: [message('user', state.round, comment.body, now)],
     });

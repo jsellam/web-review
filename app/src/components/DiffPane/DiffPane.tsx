@@ -37,6 +37,7 @@ import styles from './DiffPane.module.css';
 import { useFileContents } from './useFileContents.js';
 import { useResolvedTheme } from '../../theme.js';
 import { buildExtendData } from './extendData.js';
+import { seenLine } from './seenLine.js';
 import { CommentThread } from '../CommentThread/CommentThread.js';
 import { CommentComposer } from '../CommentComposer/CommentComposer.js';
 import { DraftComment } from '../DraftComment/DraftComment.js';
@@ -145,7 +146,8 @@ export function DiffPane({ api, file, mode, enabled, threads }: Props) {
           <div className={styles.row}>
             <CommentComposer
               onSubmit={(body) => {
-                setComment(file.path, sideOf(side), lineNumber, body);
+                const content = (side === SplitSide.old ? older : newer) ?? '';
+                setComment(file.path, sideOf(side), lineNumber, body, seenLine(content, lineNumber));
                 onClose();
               }}
               onCancel={onClose}

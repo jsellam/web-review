@@ -2,8 +2,10 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   MessageRef,
+  NewComment,
   Reply,
   ReviewRequest,
+  SeenLine,
   Side,
   SubmitPayload,
   Verdict,
@@ -46,9 +48,10 @@ function asArray(value: unknown, field: string): unknown[] {
 }
 
 /**
- * `Annotation` (request.json) and `NewComment` (a submission) are the same four
- * fields — file, line, side, body — differing only in which list they live in.
- * One parameterised parser covers both instead of duplicating the field logic.
+ * `Annotation` (request.json) and `NewComment` (a submission) share four fields
+ * — file, line, side, body — differing only in which list they live in. One
+ * parameterised parser covers both instead of duplicating the field logic;
+ * `toNewComment` adds the one field only a submission carries.
  */
 function toLineComment(listField: string) {
   return (raw: unknown, index: number): { file: string; line: number; side: Side; body: string } => {
@@ -67,6 +70,23 @@ function toLineComment(listField: string) {
       body: asString(raw['body'], `${field}.body`),
     };
   };
+}
+
+function toSeenLine(raw: unknown, field: string): SeenLine {
+  if (!isRecord(raw)) throw new RequestError(`${field} must be a JSON object`);
+  return {
+    before: asString(raw['before'], `${field}.before`),
+    text: asString(raw['text'], `${field}.text`),
+    after: asString(raw['after'], `${field}.after`),
+  };
+}
+
+function toNewComment(raw: unknown, index: number): NewComment {
+  const comment = toLineComment('newComments')(raw, index);
+  const seen = (raw as Record<string, unknown>)['seen'];
+  return seen === undefined ? comment : (
+      { ...comment, seen: toSeenLine(seen, `newComments[${index}].seen`) }
+    );
 }
 
 function toReply(raw: unknown, index: number): Reply {
@@ -155,7 +175,7 @@ export function validateSubmit(raw: unknown): SubmitPayload {
   return {
     verdict: asVerdict(raw['verdict']),
     general: asString(raw['general'], 'general', ''),
-    newComments: asArray(raw['newComments'], 'newComments').map(toLineComment('newComments')),
+    newComments: asArray(raw['newComments'], 'newComments').map(toNewComment),
     replies: asArray(raw['replies'], 'replies').map(toReply),
     resolved: asIdList(raw['resolved'], 'resolved'),
     reopened: asIdList(raw['reopened'], 'reopened'),

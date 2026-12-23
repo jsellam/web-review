@@ -1,11 +1,13 @@
 import { create } from 'zustand';
-import type { MessageRef, Side, SubmitPayload, Verdict } from '../../../src/shared/types.js';
+import type { MessageRef, SeenLine, Side, SubmitPayload, Verdict } from '../../../src/shared/types.js';
 
 export interface Draft {
   file: string;
   side: Side;
   line: number;
   body: string;
+  /** What the line said on screen; see `NewComment.seen`. */
+  seen?: SeenLine;
 }
 
 export interface DraftState {
@@ -17,7 +19,8 @@ export interface DraftState {
   deletions: Record<string, MessageRef>;
   general: string;
   viewed: Record<string, boolean>;
-  setComment(file: string, side: Side, line: number, body: string): void;
+  /** Omitting `seen` keeps what an existing draft on that line already recorded. */
+  setComment(file: string, side: Side, line: number, body: string, seen?: SeenLine): void;
   removeComment(key: string): void;
   setReply(threadId: string, body: string): void;
   setResolved(threadId: string, value: boolean, original?: boolean): void;
@@ -54,13 +57,15 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 export const useDraftStore = create<DraftState>((set) => ({
   ...EMPTY,
 
-  setComment(file, side, line, body) {
+  setComment(file, side, line, body, seen) {
     const key = draftKey(file, side, line);
-    set((state) =>
-      body.trim().length === 0
-        ? { comments: withoutKey(state.comments, key) }
-        : { comments: { ...state.comments, [key]: { file, side, line, body } } },
-    );
+    set((state) => {
+      if (body.trim().length === 0) return { comments: withoutKey(state.comments, key) };
+
+      const recorded = seen ?? state.comments[key]?.seen;
+      const draft: Draft = { file, side, line, body, ...(recorded ? { seen: recorded } : {}) };
+      return { comments: { ...state.comments, [key]: draft } };
+    });
   },
 
   removeComment(key) {
@@ -136,12 +141,7 @@ export function buildSubmit(state: DraftState, verdict: Verdict): SubmitPayload 
   return {
     verdict,
     general: state.general,
-    newComments: Object.values(state.comments).map(({ file, side, line, body }) => ({
-      file,
-      side,
-      line,
-      body,
-    })),
+    newComments: Object.values(state.comments),
     replies: Object.entries(state.replies).map(([threadId, body]) => ({ threadId, body })),
     resolved: Object.entries(state.resolved).filter(([, v]) => v).map(([id]) => id),
     reopened: Object.entries(state.resolved).filter(([, v]) => !v).map(([id]) => id),

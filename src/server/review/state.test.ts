@@ -396,6 +396,39 @@ describe('applySubmission', () => {
     expect(unanchored).toEqual([]);
   });
 
+  it('follows the line the reviewer saw when the file was edited under them', async () => {
+    const state = await openRound(emptyState(), request(), lookup, now);
+    const seen = { before: 'one', text: 'two', after: 'three' };
+
+    const { state: next, unanchored } = await applySubmission(
+      state,
+      submission({ newComments: [{ file: 'a.ts', side: 'new', line: 2, body: 'x', seen }] }),
+      lookupOf({ 'a.ts': ['inserted', 'above', 'one', 'two', 'three'] }),
+      now,
+    );
+
+    expect(unanchored).toEqual([]);
+    expect(next.threads[0]?.anchor).toMatchObject({ line: 4, content: 'two' });
+  });
+
+  it('reports a comment whose line was edited away instead of pinning it to its replacement', async () => {
+    const state = await openRound(emptyState(), request(), lookup, now);
+    const comment = {
+      file: 'a.ts', side: 'new' as const, line: 2, body: 'x',
+      seen: { before: 'one', text: 'two', after: 'three' },
+    };
+
+    const { state: next, unanchored } = await applySubmission(
+      state,
+      submission({ newComments: [comment] }),
+      lookupOf({ 'a.ts': ['one', 'TWO', 'three'] }),
+      now,
+    );
+
+    expect(next.threads).toEqual([]);
+    expect(unanchored).toEqual([comment]);
+  });
+
   it('appends a human reply to an existing thread', async () => {
     const state = await openRound(
       emptyState(),

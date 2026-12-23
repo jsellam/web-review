@@ -469,6 +469,19 @@ function toLineComment(listField) {
     };
   };
 }
+function toSeenLine(raw, field) {
+  if (!isRecord(raw)) throw new RequestError(`${field} must be a JSON object`);
+  return {
+    before: asString(raw["before"], `${field}.before`),
+    text: asString(raw["text"], `${field}.text`),
+    after: asString(raw["after"], `${field}.after`)
+  };
+}
+function toNewComment(raw, index) {
+  const comment = toLineComment("newComments")(raw, index);
+  const seen = raw["seen"];
+  return seen === void 0 ? comment : { ...comment, seen: toSeenLine(seen, `newComments[${index}].seen`) };
+}
 function toReply(raw, index) {
   const field = `replies[${index}]`;
   if (!isRecord(raw)) throw new RequestError(`${field} must be a JSON object`);
@@ -532,7 +545,7 @@ function validateSubmit(raw) {
   return {
     verdict: asVerdict(raw["verdict"]),
     general: asString(raw["general"], "general", ""),
-    newComments: asArray(raw["newComments"], "newComments").map(toLineComment("newComments")),
+    newComments: asArray(raw["newComments"], "newComments").map(toNewComment),
     replies: asArray(raw["replies"], "replies").map(toReply),
     resolved: asIdList(raw["resolved"], "resolved"),
     reopened: asIdList(raw["reopened"], "reopened"),
@@ -656,6 +669,12 @@ function applyDeletions(threads, deletions) {
   }
   return result;
 }
+function lineOf(comment, lines) {
+  const { line, seen } = comment;
+  if (!seen) return lines[line - 1] === void 0 ? null : line;
+  const context = contextHash([seen.before, seen.text, seen.after], 1);
+  return relocate({ line, content: seen.text, contextHash: context }, lines).line;
+}
 async function applySubmission(state, payload, lookup, now = nowIso) {
   let threads = state.threads.map((thread) => ({ ...thread }));
   const unanchored = [];
@@ -676,7 +695,8 @@ async function applySubmission(state, payload, lookup, now = nowIso) {
   threads = applyDeletions(threads, payload.deletions);
   for (const comment of payload.newComments) {
     const lines = await lookup(comment.file, comment.side);
-    if (!lines || lines[comment.line - 1] === void 0) {
+    const line = lines && lineOf(comment, lines);
+    if (!lines || line === null) {
       unanchored.push(comment);
       continue;
     }
@@ -684,7 +704,7 @@ async function applySubmission(state, payload, lookup, now = nowIso) {
       id: nextId(threads),
       file: comment.file,
       side: comment.side,
-      anchor: makeAnchor(lines, comment.line),
+      anchor: makeAnchor(lines, line),
       status: "open",
       messages: [message("user", state.round, comment.body, now)]
     });
