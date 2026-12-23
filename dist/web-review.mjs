@@ -329,20 +329,17 @@ function makeAnchor(lines, line) {
   return { line, content, contextHash: contextHash(lines, line - 1) };
 }
 function relocate(anchor, lines) {
-  if (lines[anchor.line - 1] === anchor.content) {
-    return { line: anchor.line, status: "unchanged" };
-  }
   const matches = [];
   for (let i = 0; i < lines.length; i += 1) {
     if (lines[i] === anchor.content) matches.push(i + 1);
   }
-  if (matches.length === 0) return { line: null, status: "outdated" };
-  const near = nearest(matches, anchor.line, SEARCH_WINDOW);
-  if (near !== null) return { line: near, status: "moved" };
-  if (matches.length === 1) return { line: matches[0], status: "moved" };
-  const byContext = matches.filter((line) => contextHash(lines, line - 1) === anchor.contextHash);
-  if (byContext.length === 1) return { line: byContext[0], status: "moved" };
-  return { line: null, status: "outdated" };
+  const byContext = matches.filter((line2) => contextHash(lines, line2 - 1) === anchor.contextHash);
+  const line = closest(byContext, anchor.line) ?? closest(matches, anchor.line);
+  if (line === null) return { line: null, status: "outdated" };
+  return { line, status: line === anchor.line ? "unchanged" : "moved" };
+}
+function closest(candidates, target) {
+  return nearest(candidates, target, SEARCH_WINDOW) ?? (candidates.length === 1 ? candidates[0] : null);
 }
 function nearest(candidates, target, window) {
   let best = null;

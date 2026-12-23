@@ -101,6 +101,25 @@ describe('relocate', () => {
     expect(relocate(anchor, far)).toEqual({ line: 203, status: 'moved' });
   });
 
+  it('follows the neighbours, not the position, when a common line repeats', () => {
+    // Inserting a function above leaves an identical `return null;` at the very
+    // line number the comment was on — inside a different function.
+    const fn = (name: string) => [`function ${name}() {`, `  ${name}Work();`, '  return null;', '}', ''];
+    const inB = makeAnchor([...fn('a'), ...fn('b')], 8);
+
+    expect(relocate(inB, [...fn('x'), ...fn('a'), ...fn('b')])).toEqual({
+      line: 13,
+      status: 'moved',
+    });
+  });
+
+  it('stays put when only the neighbours were edited', () => {
+    expect(relocate(anchor, file('one', 'TWO', 'const t = sign(u);', 'FOUR'))).toEqual({
+      line: 3,
+      status: 'unchanged',
+    });
+  });
+
   it('goes outdated when the line is gone', () => {
     expect(relocate(anchor, file('one', 'two', 'four'))).toEqual({
       line: null,
