@@ -953,7 +953,7 @@ async function startServer(options) {
             }
             submitting = false;
             submitted = true;
-            await removeServerRecord(options.stateDir);
+            await removeOwnRecord(options);
             for (const waiter of [...waiters]) waiter(true);
             return result;
           }
@@ -995,7 +995,7 @@ async function startServer(options) {
     url,
     waitForSubmission,
     async close() {
-      await removeServerRecord(options.stateDir);
+      await removeOwnRecord(options);
       await new Promise((resolve3) => server.close(() => resolve3()));
     }
   };
@@ -1013,6 +1013,10 @@ async function readServerRecord(stateDir) {
   } catch {
     return null;
   }
+}
+async function removeOwnRecord({ stateDir, token }) {
+  const record = await readServerRecord(stateDir);
+  if (record?.token === token) await removeServerRecord(stateDir);
 }
 async function removeServerRecord(stateDir) {
   await rm2(join5(stateDir, SERVER_FILE), { force: true });

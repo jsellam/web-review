@@ -128,7 +128,7 @@ export async function startServer(options: StartOptions): Promise<ServerHandle> 
             // answering, and take the re-attach path — waiting out its full
             // timeout for a result.json that has already been consumed, then
             // handing back a URL to a server that has since exited.
-            await removeServerRecord(options.stateDir);
+            await removeOwnRecord(options);
             for (const waiter of [...waiters]) waiter(true);
             return result;
           },
@@ -181,7 +181,7 @@ export async function startServer(options: StartOptions): Promise<ServerHandle> 
     url,
     waitForSubmission,
     async close() {
-      await removeServerRecord(options.stateDir);
+      await removeOwnRecord(options);
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
@@ -200,6 +200,17 @@ export async function readServerRecord(stateDir: string): Promise<ServerRecord |
   } catch {
     return null;
   }
+}
+
+/**
+ * Remove the record only while it still describes this server. A server lingers
+ * briefly after a submission, long enough for the agent to have opened the next
+ * round; deleting that round's record would leave its server running with
+ * nothing pointing at it, and the review submitted there would never be found.
+ */
+async function removeOwnRecord({ stateDir, token }: StartOptions): Promise<void> {
+  const record = await readServerRecord(stateDir);
+  if (record?.token === token) await removeServerRecord(stateDir);
 }
 
 export async function removeServerRecord(stateDir: string): Promise<void> {

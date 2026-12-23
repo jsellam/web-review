@@ -3,7 +3,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer, request as httpRequest } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isServerAlive, readServerRecord, startServer, type ServerHandle } from './server.js';
+import {
+  isServerAlive,
+  readServerRecord,
+  startServer,
+  writeServerRecord,
+  type ServerHandle,
+} from './server.js';
 import { makeToken } from './security.js';
 import type { SessionPayload, SubmitPayload } from '../../shared/types.js';
 
@@ -336,6 +342,17 @@ describe('server.json liveness record on submission', () => {
 
     expect(response.status).toBe(200);
     expect(await readServerRecord(dir)).toBeNull();
+  });
+
+  it('leaves the next round\'s record alone when this server closes late', async () => {
+    // The server outlives a submission by a moment. An agent that opens the
+    // next round straight away has already recorded a new server by then.
+    const next = { pid: process.pid, port: 1, token: makeToken(), startedAt: 'now' };
+    await writeServerRecord(dir, next);
+
+    await handle.close();
+
+    expect(await readServerRecord(dir)).toEqual(next);
   });
 
   it('leaves close() safe to call when the record is already gone', async () => {
