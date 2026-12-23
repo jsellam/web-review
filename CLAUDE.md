@@ -4,14 +4,15 @@
 
 - `npm test` — Vitest, two projects: `server` (node) and `app` (jsdom).
 - `npm run typecheck` — both tsconfigs (`tsconfig.json` for `src/`, `tsconfig.app.json` for `app/src/`).
-- `npm run build` — Vite builds `app/dist`, esbuild bundles `dist/web-review.mjs`.
+- `npm run build` — Vite builds `app/dist`, esbuild bundles `dist/web-review.mjs`,
+  and `AGENTS.md` is regenerated from `SKILL.md`.
 
 ## Architecture
 
 The server is deliberately thin: it shells out to `git`, serves `app/dist`, and
 exposes three JSON endpoints (`GET /api/session`, `GET /api/file`,
-`POST /api/review`). Diff rendering, highlighting and layout all live in the
-browser bundle.
+`POST /api/review`) plus `GET /api/ping` for the CLI's liveness check. Diff
+rendering, highlighting and layout all live in the browser bundle.
 
 - `src/shared/` — the JSON contract (`types.ts`, `protocol.ts`), imported by both halves.
 - `src/server/git/` — the only code that runs `git` (`exec.ts`); range resolution and file listing on top of it.
@@ -23,7 +24,8 @@ browser bundle.
 ## Rules
 
 - `dist/` and `app/dist/` are committed. Run `npm run build` before committing
-  any source change, or CI will fail on `git diff --exit-code dist app/dist`.
+  any source change, or CI will fail on `git diff --exit-code dist app/dist AGENTS.md`.
+- `AGENTS.md` is generated. Edit `SKILL.md`, never `AGENTS.md`.
 - `@git-diff-view/react` and `@git-diff-view/file` are both pinned to an exact
   version and must stay confined to `DiffPane/`. Both are `0.x`; a minor bump
   can break the API — `@git-diff-view/file` is the one that builds the diff

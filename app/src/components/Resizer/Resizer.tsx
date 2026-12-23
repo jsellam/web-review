@@ -60,10 +60,8 @@ export function Resizer({ width, min, max, onChange, onReset }: Props) {
         // way a fired pointerdown still exercises the drag under test.
         if (event.button > 0) return;
         // Capture so the drag survives the pointer leaving the 5px hit area,
-        // which it does immediately on any brisk movement. Optional-called
-        // because jsdom implements no pointer capture at all, and a test that
-        // fires a pointerdown should exercise the drag, not throw.
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        // which it does immediately on any brisk movement.
+        event.currentTarget.setPointerCapture(event.pointerId);
         // `preventDefault` is what stops the pointerdown from starting a text
         // selection or a native drag — but it also cancels the focus the click
         // would otherwise have moved here, which would leave the arrow keys

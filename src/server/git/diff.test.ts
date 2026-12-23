@@ -94,6 +94,21 @@ describe('readFileDiff', () => {
     await repo.cleanup();
   });
 
+  it('takes a path with glob characters literally', async () => {
+    await repo.write('app/[id].ts', 'one\n');
+    await repo.write('app/i.ts', 'one\n');
+    await repo.commit('routes');
+    await repo.write('app/[id].ts', 'BRACKET\n');
+    await repo.write('app/i.ts', 'PLAIN\n');
+
+    const range = await resolveRange('HEAD', { cwd: repo.dir });
+    const entry = (await listChangedFiles(range, { cwd: repo.dir })).find((f) => f.path === 'app/[id].ts')!;
+    const diff = await readFileDiff(entry, range, { cwd: repo.dir });
+
+    expect(diff).toContain('+BRACKET');
+    expect(diff).not.toContain('PLAIN');
+  });
+
   it('reads one file and ignores the others', async () => {
     await repo.write('src/keep.ts', 'const a = 1;\nconst b = 3;\n');
     await repo.write('src/other.ts', 'const c = 4;\n');

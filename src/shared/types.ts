@@ -43,6 +43,8 @@ export interface ReviewState {
   version: 1;
   round: number;
   threads: Thread[];
+  /** Set once a round is approved: the review is over, and the next one starts afresh. */
+  approved?: boolean;
 }
 
 /** An inline note the agent leaves before the review opens. */
@@ -86,16 +88,29 @@ export interface SessionPayload {
   threads: Thread[];
 }
 
+/** A line and its two neighbours, exactly as the reviewer had them on screen. */
+export interface SeenLine {
+  before: string;
+  text: string;
+  after: string;
+}
+
 export interface NewComment {
   file: string;
   side: Side;
   line: number;
   body: string;
+  /**
+   * What `line` said when it was commented on. The file can be edited while the
+   * review is open, and the number alone would then point at another line.
+   */
+  seen?: SeenLine;
 }
 
 /**
- * What the browser POSTs. The client never computes anchors — it sends line
- * numbers, and the server anchors them, because only the server has file contents.
+ * What the browser POSTs. The client never computes anchors — it sends the line
+ * it saw, and the server anchors it, because only the server knows what the
+ * file says now.
  */
 export interface SubmitPayload {
   verdict: Verdict;

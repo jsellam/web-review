@@ -8,6 +8,7 @@ import { Resizer } from './components/Resizer/Resizer.js';
 import { countThreadsByFile } from './components/FileTree/tree.js';
 import { FileSection } from './components/FileSection/FileSection.js';
 import { SummaryPanel } from './components/SummaryPanel/SummaryPanel.js';
+import { DetachedThreads } from './components/CommentThread/DetachedThreads.js';
 import { DiffPane, type ViewMode } from './components/DiffPane/index.js';
 import { SubmitDrawer } from './components/SubmitDrawer/SubmitDrawer.js';
 import { pendingCount, useDraftStore } from './state/draft.js';
@@ -46,6 +47,16 @@ export function App({ api }: Props) {
   useEffect(() => {
     api.getSession().then(setSession, (e: Error) => setError(e.message));
   }, [api]);
+
+  // Added comments survive leaving the page (see state/persist.ts); text still
+  // in an open editor does not.
+  const typing = useDraftStore((state) => state.typing.length > 0);
+  useEffect(() => {
+    if (!typing) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [typing]);
 
   if (done) {
     return (
@@ -168,6 +179,7 @@ export function App({ api }: Props) {
                 summary={session.summary}
                 threadCount={session.threads.filter((t) => t.status === 'open').length}
               />
+              <DetachedThreads threads={session.threads} files={session.files} />
               {session.files.map((file) => (
                 <div id={`file-${file.path}`} key={file.path}>
                   <FileSection
@@ -196,6 +208,8 @@ export function App({ api }: Props) {
         onClose={() => setDrawerOpen(false)}
         onSubmitted={(droppedComments) => {
           setUnanchored(droppedComments);
+          // It has all been sent: nothing to restore if this page is reloaded.
+          useDraftStore.getState().reset();
           setDrawerOpen(false);
           setDone(true);
         }}

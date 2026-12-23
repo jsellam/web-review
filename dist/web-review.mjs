@@ -3,7 +3,7 @@
 // src/server/cli.ts
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { readFile as readFile6, rename as rename2, rm as rm3, unlink, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, open, readFile as readFile6, rename as rename2, rm as rm2, unlink, writeFile as writeFile4 } from "node:fs/promises";
 import { dirname, join as join6 } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +20,7 @@ ${RESULT_END}`;
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var run = promisify(execFile);
+var env = { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" };
 var GitError = class extends Error {
   constructor(args, stderr, code) {
     super(`git ${args.join(" ")} failed (${code}): ${stderr.trim()}`);
@@ -28,6 +29,9 @@ var GitError = class extends Error {
     this.code = code;
     this.name = "GitError";
   }
+  args;
+  stderr;
+  code;
 };
 async function git(args, opts) {
   return gitRaw(args, opts).then((out) => out.replace(/\n$/, ""));
@@ -36,6 +40,7 @@ async function gitRaw(args, opts) {
   try {
     const { stdout } = await run("git", args, {
       cwd: opts.cwd,
+      env,
       maxBuffer: 64 * 1024 * 1024,
       encoding: "utf8"
     });
@@ -61,12 +66,21 @@ async function gitDir(opts) {
 }
 
 // src/server/git/range.ts
-var DEFAULT_BRANCH_CANDIDATES = ["main", "master", "develop"];
-async function detectDefaultBranch(opts) {
-  for (const candidate of DEFAULT_BRANCH_CANDIDATES) {
-    if (await gitOk(["rev-parse", "--verify", "--quiet", candidate], opts)) return candidate;
+var DEFAULT_BRANCH_CANDIDATES = ["main", "master", "develop", "trunk"];
+var exists = (ref, opts) => gitOk(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], opts);
+async function defaultBranchRefs(opts) {
+  const remoteHead = await git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], opts).catch(() => null);
+  const names = [
+    ...remoteHead ? [remoteHead.replace(/^origin\//, "")] : [],
+    ...DEFAULT_BRANCH_CANDIDATES
+  ];
+  for (const name of names) {
+    const refs = [];
+    if (await exists(`refs/heads/${name}`, opts)) refs.push(name);
+    if (await exists(`refs/remotes/origin/${name}`, opts)) refs.push(`origin/${name}`);
+    if (refs.length > 0) return refs;
   }
-  return null;
+  return [];
 }
 async function resolveRange(spec, opts) {
   if (spec === "staged") {
@@ -91,13 +105,20 @@ async function headLabel(opts) {
   return await git(["rev-parse", "--short", "HEAD"], opts).catch(() => null) ?? "HEAD";
 }
 async function branchBase(opts) {
-  const branch = await detectDefaultBranch(opts);
-  if (!branch) return null;
-  const base = await git(["merge-base", branch, "HEAD"], opts).catch(() => null);
-  if (base === null) return null;
   const head = await git(["rev-parse", "HEAD"], opts).catch(() => null);
-  if (base === head) return null;
-  return { base, label: `${await headLabel(opts)} vs ${branch}`, staged: false };
+  let nearest2 = null;
+  for (const ref of await defaultBranchRefs(opts)) {
+    const base = await git(["merge-base", ref, "HEAD"], opts).catch(() => null);
+    if (base === null) continue;
+    if (!nearest2 || base !== nearest2.base && await isAncestor(nearest2.base, base, opts)) {
+      nearest2 = { base, ref };
+    }
+  }
+  if (!nearest2 || nearest2.base === head) return null;
+  return { base: nearest2.base, label: `${await headLabel(opts)} vs ${nearest2.ref}`, staged: false };
+}
+function isAncestor(older, newer, opts) {
+  return gitOk(["merge-base", "--is-ancestor", older, newer], opts);
 }
 
 // src/server/git/files.ts
@@ -221,6 +242,9 @@ function renameMap(files) {
   }
   return map;
 }
+function readBlob(object, opts) {
+  return gitRaw(["cat-file", "--filters", object], opts);
+}
 async function readSide(path, side, range, opts) {
   if (side === "old") {
     const refExists = await gitOk(
@@ -233,12 +257,12 @@ async function readSide(path, side, range, opts) {
     }
     const fileExists = await gitOk(["cat-file", "-e", `${range.base}:${path}`], opts);
     if (!fileExists) return null;
-    return gitRaw(["show", `${range.base}:${path}`], opts);
+    return readBlob(`${range.base}:${path}`, opts);
   }
   if (range.staged) {
-    const exists = await gitOk(["cat-file", "-e", `:${path}`], opts);
-    if (!exists) return null;
-    return gitRaw(["show", `:${path}`], opts);
+    const exists2 = await gitOk(["cat-file", "-e", `:${path}`], opts);
+    if (!exists2) return null;
+    return readBlob(`:${path}`, opts);
   }
   const root = resolve(opts.cwd);
   const full = resolve(root, path);
@@ -291,6 +315,7 @@ function numberHunks(text) {
 async function readFileDiff(entry, range, opts) {
   const paths = entry.status === "renamed" && entry.oldPath ? [entry.oldPath, entry.path] : [entry.path];
   const args = [
+    "--literal-pathspecs",
     "-c",
     "diff.suppressBlankEmpty=false",
     "diff",
@@ -329,20 +354,17 @@ function makeAnchor(lines, line) {
   return { line, content, contextHash: contextHash(lines, line - 1) };
 }
 function relocate(anchor, lines) {
-  if (lines[anchor.line - 1] === anchor.content) {
-    return { line: anchor.line, status: "unchanged" };
-  }
   const matches = [];
   for (let i = 0; i < lines.length; i += 1) {
     if (lines[i] === anchor.content) matches.push(i + 1);
   }
-  if (matches.length === 0) return { line: null, status: "outdated" };
-  const near = nearest(matches, anchor.line, SEARCH_WINDOW);
-  if (near !== null) return { line: near, status: "moved" };
-  if (matches.length === 1) return { line: matches[0], status: "moved" };
-  const byContext = matches.filter((line) => contextHash(lines, line - 1) === anchor.contextHash);
-  if (byContext.length === 1) return { line: byContext[0], status: "moved" };
-  return { line: null, status: "outdated" };
+  const byContext = matches.filter((line2) => contextHash(lines, line2 - 1) === anchor.contextHash);
+  const line = closest(byContext, anchor.line) ?? closest(matches, anchor.line);
+  if (line === null) return { line: null, status: "outdated" };
+  return { line, status: line === anchor.line ? "unchanged" : "moved" };
+}
+function closest(candidates, target) {
+  return nearest(candidates, target, SEARCH_WINDOW) ?? (candidates.length === 1 ? candidates[0] : null);
 }
 function nearest(candidates, target, window) {
   let best = null;
@@ -425,7 +447,7 @@ function renderPrepare(range, files) {
 }
 
 // src/server/review/request.ts
-import { readFile as readFile2, rm } from "node:fs/promises";
+import { readFile as readFile2, writeFile } from "node:fs/promises";
 import { join as join2 } from "node:path";
 var REQUEST_FILE = "request.json";
 var RequestError = class extends Error {
@@ -472,6 +494,19 @@ function toLineComment(listField) {
     };
   };
 }
+function toSeenLine(raw, field) {
+  if (!isRecord(raw)) throw new RequestError(`${field} must be a JSON object`);
+  return {
+    before: asString(raw["before"], `${field}.before`),
+    text: asString(raw["text"], `${field}.text`),
+    after: asString(raw["after"], `${field}.after`)
+  };
+}
+function toNewComment(raw, index) {
+  const comment = toLineComment("newComments")(raw, index);
+  const seen = raw["seen"];
+  return seen === void 0 ? comment : { ...comment, seen: toSeenLine(seen, `newComments[${index}].seen`) };
+}
 function toReply(raw, index) {
   const field = `replies[${index}]`;
   if (!isRecord(raw)) throw new RequestError(`${field} must be a JSON object`);
@@ -508,6 +543,10 @@ async function readRequest(stateDir) {
   }
   return validateRequest(parsed);
 }
+async function writeRequest(stateDir, request) {
+  await writeFile(join2(stateDir, REQUEST_FILE), `${JSON.stringify(request, null, 2)}
+`, "utf8");
+}
 var VERDICTS = ["approve", "request_changes", "comment"];
 function asVerdict(value) {
   if (typeof value !== "string" || !VERDICTS.includes(value)) {
@@ -535,7 +574,7 @@ function validateSubmit(raw) {
   return {
     verdict: asVerdict(raw["verdict"]),
     general: asString(raw["general"], "general", ""),
-    newComments: asArray(raw["newComments"], "newComments").map(toLineComment("newComments")),
+    newComments: asArray(raw["newComments"], "newComments").map(toNewComment),
     replies: asArray(raw["replies"], "replies").map(toReply),
     resolved: asIdList(raw["resolved"], "resolved"),
     reopened: asIdList(raw["reopened"], "reopened"),
@@ -544,7 +583,7 @@ function validateSubmit(raw) {
 }
 
 // src/server/review/state.ts
-import { mkdir, readFile as readFile3, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile as readFile3, rename, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
 var STATE_FILE = "state.json";
 function stateDirFor(gitDir2) {
@@ -581,7 +620,7 @@ async function writeState(stateDir, state) {
   await mkdir(stateDir, { recursive: true });
   const target = join3(stateDir, STATE_FILE);
   const temp = `${target}.tmp`;
-  await writeFile(temp, `${JSON.stringify(state, null, 2)}
+  await writeFile2(temp, `${JSON.stringify(state, null, 2)}
 `, "utf8");
   await rename(temp, target);
 }
@@ -593,7 +632,8 @@ function nextId(threads) {
   return `t${highest + 1}`;
 }
 var nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
-async function openRound(state, request, lookup, now = nowIso) {
+async function openRound(previous, request, lookup, now = nowIso) {
+  const state = previous.approved ? emptyState() : previous;
   const round = state.round + 1;
   const threads = [];
   for (const thread of state.threads) {
@@ -617,13 +657,23 @@ async function openRound(state, request, lookup, now = nowIso) {
       }
     });
   }
-  for (const reply of request.replies) {
+  const problems = [];
+  for (const [index, reply] of request.replies.entries()) {
     const thread = threads.find((t) => t.id === reply.threadId);
-    if (thread) thread.messages = [...thread.messages, message("agent", round, reply.body, now)];
+    if (!thread) {
+      problems.push(`replies[${index}]: there is no thread ${reply.threadId}`);
+      continue;
+    }
+    thread.messages = [...thread.messages, message("agent", round, reply.body, now)];
   }
-  for (const annotation of request.annotations) {
-    const lines = await lookup(annotation.file, annotation.side);
-    if (!lines || lines[annotation.line - 1] === void 0) continue;
+  for (const [index, annotation] of request.annotations.entries()) {
+    const { file, line, side } = annotation;
+    const lines = await lookup(file, side);
+    if (!lines || lines[line - 1] === void 0) {
+      const why = lines ? `has ${lines.length} lines` : "does not exist";
+      problems.push(`annotations[${index}]: no line ${line}, ${file} ${why} on the ${side} side`);
+      continue;
+    }
     threads.push({
       id: nextId(threads),
       file: annotation.file,
@@ -632,6 +682,9 @@ async function openRound(state, request, lookup, now = nowIso) {
       status: "open",
       messages: [message("agent", round, annotation.body, now)]
     });
+  }
+  if (problems.length > 0) {
+    throw new RequestError(`request.json was not used \u2014 ${problems.join("; ")}`);
   }
   return { version: 1, round, threads };
 }
@@ -659,6 +712,12 @@ function applyDeletions(threads, deletions) {
   }
   return result;
 }
+function lineOf(comment, lines) {
+  const { line, seen } = comment;
+  if (!seen) return lines[line - 1] === void 0 ? null : line;
+  const context = contextHash([seen.before, seen.text, seen.after], 1);
+  return relocate({ line, content: seen.text, contextHash: context }, lines).line;
+}
 async function applySubmission(state, payload, lookup, now = nowIso) {
   let threads = state.threads.map((thread) => ({ ...thread }));
   const unanchored = [];
@@ -679,7 +738,8 @@ async function applySubmission(state, payload, lookup, now = nowIso) {
   threads = applyDeletions(threads, payload.deletions);
   for (const comment of payload.newComments) {
     const lines = await lookup(comment.file, comment.side);
-    if (!lines || lines[comment.line - 1] === void 0) {
+    const line = lines && lineOf(comment, lines);
+    if (!lines || line === null) {
       unanchored.push(comment);
       continue;
     }
@@ -687,12 +747,13 @@ async function applySubmission(state, payload, lookup, now = nowIso) {
       id: nextId(threads),
       file: comment.file,
       side: comment.side,
-      anchor: makeAnchor(lines, comment.line),
+      anchor: makeAnchor(lines, line),
       status: "open",
       messages: [message("user", state.round, comment.body, now)]
     });
   }
-  return { state: { ...state, threads }, unanchored };
+  const approved = payload.verdict === "approve" ? { approved: true } : {};
+  return { state: { ...state, threads, ...approved }, unanchored };
 }
 function message(author, round, body, now) {
   return { author, round, body, at: now() };
@@ -743,7 +804,7 @@ function isTokenValid(provided, expected) {
 
 // src/server/http/server.ts
 import { createServer } from "node:http";
-import { mkdir as mkdir2, readFile as readFile5, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile5, rm, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 
 // src/server/http/routes.ts
@@ -788,6 +849,10 @@ async function handleApi(req, res, deps) {
     return true;
   }
   try {
+    if (req.method === "GET" && url.pathname === "/api/ping") {
+      res.writeHead(204).end();
+      return true;
+    }
     if (req.method === "GET" && url.pathname === "/api/session") {
       sendJson(res, 200, await deps.getSession());
       return true;
@@ -936,7 +1001,7 @@ async function startServer(options) {
             }
             submitting = false;
             submitted = true;
-            await removeServerRecord(options.stateDir);
+            await removeOwnRecord(options);
             for (const waiter of [...waiters]) waiter(true);
             return result;
           }
@@ -978,14 +1043,14 @@ async function startServer(options) {
     url,
     waitForSubmission,
     async close() {
-      await removeServerRecord(options.stateDir);
+      await removeOwnRecord(options);
       await new Promise((resolve3) => server.close(() => resolve3()));
     }
   };
 }
 async function writeServerRecord(stateDir, record) {
   await mkdir2(stateDir, { recursive: true });
-  await writeFile2(join5(stateDir, SERVER_FILE), `${JSON.stringify(record, null, 2)}
+  await writeFile3(join5(stateDir, SERVER_FILE), `${JSON.stringify(record, null, 2)}
 `, "utf8");
 }
 async function readServerRecord(stateDir) {
@@ -997,8 +1062,12 @@ async function readServerRecord(stateDir) {
     return null;
   }
 }
+async function removeOwnRecord({ stateDir, token }) {
+  const record = await readServerRecord(stateDir);
+  if (record?.token === token) await removeServerRecord(stateDir);
+}
 async function removeServerRecord(stateDir) {
-  await rm2(join5(stateDir, SERVER_FILE), { force: true });
+  await rm(join5(stateDir, SERVER_FILE), { force: true });
 }
 async function isServerAlive(record) {
   try {
@@ -1006,7 +1075,7 @@ async function isServerAlive(record) {
   } catch {
     return false;
   }
-  const response = await fetch(`http://127.0.0.1:${record.port}/api/session`, {
+  const response = await fetch(`http://127.0.0.1:${record.port}/api/ping`, {
     headers: { "x-review-token": record.token },
     signal: AbortSignal.timeout(5e3)
   }).catch(() => null);
@@ -1105,7 +1174,7 @@ async function serveMain(cwd, stateDir) {
       const { state: next, unanchored } = await applySubmission(state, payload, lookup);
       const result = submittedResult(next, payload.verdict, payload.general, unanchored);
       const resultTemp = join6(stateDir, `${RESULT_FILE}.tmp`);
-      await writeFile3(resultTemp, `${JSON.stringify(result, null, 2)}
+      await writeFile4(resultTemp, `${JSON.stringify(result, null, 2)}
 `, "utf8");
       await writeState(stateDir, next);
       markPersisted();
@@ -1122,7 +1191,7 @@ async function waitForResult(stateDir, timeoutSeconds) {
     const raw = await readFile6(join6(stateDir, RESULT_FILE), "utf8").catch(() => null);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
-      await rm3(join6(stateDir, RESULT_FILE), { force: true });
+      await rm2(join6(stateDir, RESULT_FILE), { force: true });
       return parsed;
     }
     if (Date.now() >= deadline) return null;
@@ -1130,7 +1199,7 @@ async function waitForResult(stateDir, timeoutSeconds) {
   }
 }
 var LOCK_FILE = "server.lock";
-var LOCK_STALE_MS = 1e4;
+var LOCK_STALE_MS = 6e4;
 function isEExist(error) {
   return typeof error === "object" && error !== null && error.code === "EEXIST";
 }
@@ -1145,8 +1214,9 @@ function isPidAlive(pid) {
 async function acquireSpawnLock(stateDir) {
   const lockPath = join6(stateDir, LOCK_FILE);
   const mine = { pid: process.pid, at: (/* @__PURE__ */ new Date()).toISOString() };
+  await mkdir3(stateDir, { recursive: true });
   try {
-    await writeFile3(lockPath, JSON.stringify(mine), { flag: "wx" });
+    await writeFile4(lockPath, JSON.stringify(mine), { flag: "wx" });
     return true;
   } catch (error) {
     if (!isEExist(error)) throw error;
@@ -1164,11 +1234,11 @@ async function acquireSpawnLock(stateDir) {
   const fresh = typeof other?.at === "string" && Date.now() - Date.parse(other.at) < LOCK_STALE_MS;
   const alive = typeof other?.pid === "number" && isPidAlive(other.pid);
   if (fresh && alive) return false;
-  await rm3(lockPath, { force: true });
+  await rm2(lockPath, { force: true });
   return acquireSpawnLock(stateDir);
 }
 async function releaseSpawnLock(stateDir) {
-  await rm3(join6(stateDir, LOCK_FILE), { force: true });
+  await rm2(join6(stateDir, LOCK_FILE), { force: true });
 }
 async function discardRequest(stateDir) {
   try {
@@ -1236,7 +1306,12 @@ async function main() {
   const gitDir2 = await gitDir({ cwd: root });
   const stateDir = stateDirFor(gitDir2);
   if (options.serveInternal) {
-    await serveMain(root, stateDir);
+    try {
+      await serveMain(root, stateDir);
+    } catch (error) {
+      emitText(`${prefixed(error)}
+`, 1, process.stderr);
+    }
     return;
   }
   if (options.stop) {
@@ -1255,73 +1330,31 @@ async function main() {
     emit({ ...abortedResult(), message: "no server was running" });
     return;
   }
-  const existing = await readServerRecord(stateDir);
-  if (existing && await isServerAlive(existing)) {
-    const discarded = await discardRequest(stateDir);
-    const result2 = await waitForResult(stateDir, options.timeoutSeconds);
-    if (result2) {
-      emit(result2);
+  for (; ; ) {
+    const server = await findServer(stateDir);
+    if (server) {
+      await reattach(stateDir, server, options);
       return;
     }
-    const pending = pendingResult(`http://127.0.0.1:${existing.port}/?t=${existing.token}`);
-    emit(
-      discarded ? {
-        ...pending,
-        message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`
-      } : pending
-    );
-    return;
-  }
-  await removeServerRecord(stateDir);
-  const unconsumed = await readFile6(join6(stateDir, RESULT_FILE), "utf8").catch(() => null);
-  if (unconsumed !== null) {
-    const parsed = JSON.parse(unconsumed);
-    await rm3(join6(stateDir, RESULT_FILE), { force: true });
-    emit(parsed);
-    return;
-  }
-  const request = await readRequest(stateDir);
-  const range = await resolveRange(options.base === "auto" ? request.base : options.base, { cwd: root });
-  const files = await listChangedFiles(range, { cwd: root });
-  if (files.length === 0) {
-    emit(noChangesResult());
-    return;
-  }
-  const state = await openRound(await readState(stateDir), request, linesLookup(range, root, files));
-  await writeState(stateDir, state);
-  await rm3(join6(stateDir, REQUEST_FILE), { force: true });
-  await rm3(join6(stateDir, RESULT_FILE), { force: true });
-  const token = makeToken();
-  const session = {
-    base: range.base,
-    label: range.label,
-    staged: range.staged,
-    summary: request.summary,
-    token,
-    port: options.port
-  };
-  await writeFile3(join6(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), "utf8");
-  const shouldSpawn = await acquireSpawnLock(stateDir);
-  let serverRecord;
-  if (shouldSpawn) {
-    try {
-      spawn(process.execPath, [modulePath, "--__serve"], {
-        cwd: root,
-        detached: true,
-        stdio: "ignore"
-      }).unref();
-      serverRecord = await waitForRecord(stateDir);
-    } finally {
+    if (await acquireSpawnLock(stateDir)) {
+      if (!await findServer(stateDir)) break;
       await releaseSpawnLock(stateDir);
+    } else if (!await waitForOther(stateDir)) {
+      emit(errorResult(START_FAILED), 1);
+      return;
     }
-  } else {
-    serverRecord = await waitForRecord(stateDir);
   }
-  if (!serverRecord) {
-    emit(errorResult("the review server failed to start"), 1);
+  let opened;
+  try {
+    opened = await openReview(root, stateDir, options);
+  } finally {
+    await releaseSpawnLock(stateDir);
+  }
+  if ("result" in opened) {
+    emit(opened.result, opened.result.status === "error" ? 1 : 0);
     return;
   }
-  const url = `http://127.0.0.1:${serverRecord.port}/?t=${serverRecord.token}`;
+  const { url } = opened;
   if (options.open) {
     openBrowser(url);
   } else {
@@ -1331,13 +1364,93 @@ async function main() {
   const result = await waitForResult(stateDir, options.timeoutSeconds);
   emit(result ?? pendingResult(url));
 }
-async function waitForRecord(stateDir) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+var START_FAILED = "the review server failed to start";
+function urlOf(record) {
+  return `http://127.0.0.1:${record.port}/?t=${record.token}`;
+}
+async function findServer(stateDir) {
+  const record = await readServerRecord(stateDir);
+  return record && await isServerAlive(record) ? record : null;
+}
+async function reattach(stateDir, server, options) {
+  const discarded = await discardRequest(stateDir);
+  const result = await waitForResult(stateDir, options.timeoutSeconds);
+  if (result) {
+    emit(result);
+    return;
+  }
+  const pending = pendingResult(urlOf(server));
+  emit(
+    discarded ? {
+      ...pending,
+      message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`
+    } : pending
+  );
+}
+async function openReview(root, stateDir, options) {
+  await removeServerRecord(stateDir);
+  const unconsumed = await waitForResult(stateDir, 0);
+  if (unconsumed) return { result: unconsumed };
+  const request = await readRequest(stateDir);
+  const range = await resolveRange(options.base === "auto" ? request.base : options.base, { cwd: root });
+  const files = await listChangedFiles(range, { cwd: root });
+  if (files.length === 0) return { result: noChangesResult() };
+  const previous = await readState(stateDir);
+  const state = await openRound(previous, request, linesLookup(range, root, files));
+  await writeState(stateDir, state);
+  const consumed = await discardRequest(stateDir);
+  const session = {
+    base: range.base,
+    label: range.label,
+    staged: range.staged,
+    summary: request.summary,
+    token: makeToken(),
+    port: options.port
+  };
+  await writeFile4(join6(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), "utf8");
+  const started = await spawnServer(root, stateDir);
+  if ("url" in started) return started;
+  await writeState(stateDir, previous);
+  if (consumed) await writeRequest(stateDir, request);
+  return { result: errorResult(`${START_FAILED}: ${started.reason}`) };
+}
+var LOG_FILE = "server.log";
+async function spawnServer(root, stateDir) {
+  const logPath = join6(stateDir, LOG_FILE);
+  const log = await open(logPath, "w");
+  let exited = false;
+  let child;
+  try {
+    child = spawn(process.execPath, [modulePath, "--__serve"], {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", "ignore", log.fd]
+    });
+    child.on("error", () => exited = true);
+    child.on("exit", () => exited = true);
+    child.unref();
+  } finally {
+    await log.close();
+  }
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (!exited && Date.now() < deadline) {
     const record = await readServerRecord(stateDir);
-    if (record) return record;
+    if (record) return { url: urlOf(record) };
     await new Promise((resolve3) => setTimeout(resolve3, 50));
   }
-  return null;
+  if (!exited) child.kill();
+  const said = (await readFile6(logPath, "utf8").catch(() => "")).trim();
+  return { reason: said.replace(/^web-review: /, "") || "it gave no reason" };
+}
+var START_TIMEOUT_MS = 5e3;
+async function waitForOther(stateDir) {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const lock = await readFile6(join6(stateDir, LOCK_FILE), "utf8").catch(() => null);
+    if (lock === null || await findServer(stateDir)) return true;
+    await new Promise((resolve3) => setTimeout(resolve3, 50));
+  }
+  return false;
 }
 function isEntryPoint() {
   const entry = process.argv[1];

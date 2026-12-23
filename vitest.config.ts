@@ -9,6 +9,7 @@ export default defineConfig({
           name: 'server',
           environment: 'node',
           include: ['src/**/*.test.ts'],
+          globalSetup: ['src/server/test-helpers/build-cli.ts'],
         },
       },
       {

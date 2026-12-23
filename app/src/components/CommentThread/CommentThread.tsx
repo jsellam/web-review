@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Avatar, Button, Card, List, Space, Tag, Tooltip, Typography } from 'antd';
 import { DeleteOutlined, RobotOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons';
 import { CommentComposer } from '../CommentComposer/CommentComposer.js';
+import { MessageBody } from '../MessageBody/MessageBody.js';
 import { deletionKey, useDraftStore } from '../../state/draft.js';
 import type { Thread } from '../../../../src/shared/types.js';
 import styles from './CommentThread.module.css';
@@ -76,9 +77,9 @@ export function CommentThread({ thread }: Props) {
                     </Typography.Text>
                   }
                   description={
-                    <Typography.Paragraph className={gone ? styles.deleted : undefined}>
+                    <MessageBody className={gone ? styles.deleted : undefined}>
                       {message.body}
-                    </Typography.Paragraph>
+                    </MessageBody>
                   }
                 />
               </List.Item>
@@ -88,7 +89,7 @@ export function CommentThread({ thread }: Props) {
 
         {stagedReply ? (
           <Card size="small" type="inner" title="Your reply (not sent yet)">
-            <Typography.Paragraph>{stagedReply}</Typography.Paragraph>
+            <MessageBody>{stagedReply}</MessageBody>
           </Card>
         ) : null}
 

@@ -39,6 +39,14 @@ describe('SubmitDrawer', () => {
     );
   });
 
+  it('warns that a comment still being written will not be sent', () => {
+    useDraftStore.getState().setTyping('editor', true);
+
+    render(<SubmitDrawer api={apiWith(vi.fn())} open onClose={vi.fn()} onSubmitted={vi.fn()} />);
+
+    expect(screen.getByText(/still being written/i)).toBeInTheDocument();
+  });
+
   it('defaults to comment and can approve with nothing drafted', async () => {
     const submit = vi.fn().mockResolvedValue({ unanchored: [] });
 

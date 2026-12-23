@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frameResult } from '../shared/protocol.js';
@@ -14,7 +14,7 @@ import {
   wholeFileAsAdditions,
   type PreparedFile,
 } from './review/prepare.js';
-import { isENOENT, readRequest, REQUEST_FILE } from './review/request.js';
+import { isENOENT, readRequest, REQUEST_FILE, writeRequest } from './review/request.js';
 import { splitLines } from './review/anchor.js';
 import {
   applySubmission,
@@ -37,6 +37,7 @@ import {
   readServerRecord,
   removeServerRecord,
   startServer,
+  type ServerRecord,
 } from './http/server.js';
 import type { CliResult, FileEntry, SessionPayload } from '../shared/types.js';
 
@@ -267,8 +268,12 @@ async function waitForResult(stateDir: string, timeoutSeconds: number): Promise<
 }
 
 const LOCK_FILE = 'server.lock';
-/** How long a lock is trusted before it's treated as abandoned by a dead invocation. */
-const LOCK_STALE_MS = 10_000;
+/**
+ * How long a lock is trusted even though its owner looks alive (a pid can be
+ * recycled). Generous, because opening a round diffs the whole repository; an
+ * owner that died is noticed straight away, by its pid.
+ */
+const LOCK_STALE_MS = 60_000;
 
 interface SpawnLock {
   pid: number;
@@ -289,9 +294,9 @@ function isPidAlive(pid: number): boolean {
 }
 
 /**
- * Reading server.json and deciding to spawn a detached server is not one
- * atomic step, so two near-simultaneous invocations can both decide to
- * spawn — the loser's process then has no server.json pointing at it and
+ * Reading server.json and deciding to open a round is not one atomic step, so
+ * two near-simultaneous invocations can both decide to — both advance
+ * state.json, and the loser's server has no server.json pointing at it and
  * leaks until the machine restarts. `wx` is an exclusive create: the
  * filesystem itself guarantees only one caller can create this file when
  * several race to do so, which is what makes the decision atomic.
@@ -302,6 +307,7 @@ function isPidAlive(pid: number): boolean {
 async function acquireSpawnLock(stateDir: string): Promise<boolean> {
   const lockPath = join(stateDir, LOCK_FILE);
   const mine: SpawnLock = { pid: process.pid, at: new Date().toISOString() };
+  await mkdir(stateDir, { recursive: true });
 
   try {
     await writeFile(lockPath, JSON.stringify(mine), { flag: 'wx' });
@@ -447,7 +453,13 @@ async function main(): Promise<void> {
   const stateDir = stateDirFor(gitDir);
 
   if (options.serveInternal) {
-    await serveMain(root, stateDir);
+    // Nobody reads this half's stdout. Its stderr is server.log, which is
+    // where the invocation that spawned it looks for a reason.
+    try {
+      await serveMain(root, stateDir);
+    } catch (error) {
+      emitText(`${prefixed(error)}\n`, 1, process.stderr);
+    }
     return;
   }
 
@@ -478,139 +490,40 @@ async function main(): Promise<void> {
     return;
   }
 
-  const existing = await readServerRecord(stateDir);
-  if (existing && (await isServerAlive(existing))) {
-    // A round is already open, and its state already holds everything the
-    // agent wrote for it. `pending` tells the agent to run the command
-    // again, and rewriting request.json first is a natural way to do that —
-    // so a request.json sitting here describes the round already under
-    // review, not a new one. Leaving it on disk would bank it for the NEXT
-    // round, where every annotation in it reappears a second time beside the
-    // reviewer's fresh comments. Consume it here instead.
-    //
-    // The `unconsumed result` branch below deliberately does the opposite
-    // and keeps the file: no round is open there, so a request.json really
-    // is input still waiting for its turn.
-    const discarded = await discardRequest(stateDir);
-
-    // A previous round's result.json, if any, was already removed by the
-    // process that read it (or never existed). What we wait for here is
-    // strictly a fresh write from the still-running server, so re-attachment
-    // can never return a stale outcome.
-    const result = await waitForResult(stateDir, options.timeoutSeconds);
-    if (result) {
-      emit(result);
+  // Find the open round, or be the one invocation that opens it. Everything
+  // that decides or changes what the next round is happens under the lock: two
+  // near-simultaneous invocations would otherwise both fold request.json into
+  // state.json, and trip over each other's files doing it.
+  for (;;) {
+    const server = await findServer(stateDir);
+    if (server) {
+      await reattach(stateDir, server, options);
       return;
     }
-
-    // Say that the request was dropped rather than dropping it silently —
-    // the same principle `unanchored` follows for a comment that could not
-    // be placed.
-    const pending = pendingResult(`http://127.0.0.1:${existing.port}/?t=${existing.token}`);
-    emit(
-      discarded ?
-        {
-          ...pending,
-          message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`,
-        }
-      : pending,
-    );
-    return;
-  }
-  await removeServerRecord(stateDir);
-
-  // The server that handled the previous round may have received a
-  // submission, written result.json, and exited before this invocation ever
-  // started — the CLI is re-entrant, so nothing was left waiting for it.
-  // `waitForResult` deletes the file the moment it delivers it to an
-  // invocation, so its mere presence here reliably means "submitted but
-  // never yet delivered", never a stale leftover. Delivering it must happen
-  // before `openRound` below touches state.json, or this round's own result
-  // is lost and a fresh round gets opened (and the round counter advanced)
-  // for a review that had already finished.
-  const unconsumed = await readFile(join(stateDir, RESULT_FILE), 'utf8').catch(() => null);
-  if (unconsumed !== null) {
-    // Parse before deleting: losing the file to a parse failure would throw
-    // away a submission that already fully landed, with no way to recover it.
-    const parsed = JSON.parse(unconsumed) as CliResult;
-    await rm(join(stateDir, RESULT_FILE), { force: true });
-    emit(parsed);
-    return;
-  }
-
-  // Read but do not yet delete request.json: everything between here and the
-  // writeState call below can fail (a bad --base, resolveRange, an empty
-  // diff) and end the invocation before the round is durable. Deleting only
-  // after writeState succeeds means every one of those earlier failures
-  // leaves the agent's summary and annotations in place to retry — a
-  // malformed request.json is already left in place by readRequest itself
-  // (it throws before returning), so this keeps both cases consistent.
-  const request = await readRequest(stateDir);
-  const range = await resolveRange(options.base === 'auto' ? request.base : options.base, { cwd: root });
-
-  const files = await listChangedFiles(range, { cwd: root });
-  if (files.length === 0) {
-    emit(noChangesResult());
-    return;
-  }
-
-  const state = await openRound(await readState(stateDir), request, linesLookup(range, root, files));
-  await writeState(stateDir, state);
-  // request.json has now been durably folded into state.json: only past this
-  // point is it safe to consume, so a crash or bad exit before here can never
-  // lose it.
-  await rm(join(stateDir, REQUEST_FILE), { force: true });
-  // Delete any leftover result.json from a previous round before spawning the
-  // new server, so a crash-recovery read of this round can never pick up an
-  // outcome that belongs to a round that already finished. (Any genuinely
-  // unconsumed result was already delivered and returned above, before
-  // reaching this point.)
-  await rm(join(stateDir, RESULT_FILE), { force: true });
-
-  const token = makeToken();
-  const session: SessionFile = {
-    base: range.base,
-    label: range.label,
-    staged: range.staged,
-    summary: request.summary,
-    token,
-    port: options.port,
-  };
-  await writeFile(join(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), 'utf8');
-
-  const shouldSpawn = await acquireSpawnLock(stateDir);
-  let serverRecord: Awaited<ReturnType<typeof readServerRecord>>;
-  if (shouldSpawn) {
-    try {
-      // Spawn this module by its own resolved path, not by `process.argv[1]`:
-      // the child re-runs the entry-point check below, and handing it the
-      // path the parent happened to be addressed by makes that check depend
-      // on how the caller spelled it.
-      spawn(process.execPath, [modulePath, '--__serve'], {
-        cwd: root,
-        detached: true,
-        stdio: 'ignore',
-      }).unref();
-      serverRecord = await waitForRecord(stateDir);
-    } finally {
-      // Release unconditionally: a server that started successfully has
-      // already announced itself via server.json, and one that failed to
-      // start must not leave the lock behind for every later invocation to
-      // trip over.
+    if (await acquireSpawnLock(stateDir)) {
+      // Another invocation may have finished opening a round in between.
+      if (!(await findServer(stateDir))) break;
       await releaseSpawnLock(stateDir);
+    } else if (!(await waitForOther(stateDir))) {
+      emit(errorResult(START_FAILED), 1);
+      return;
     }
-  } else {
-    // Someone else is already spawning. Wait for the server.json they are
-    // about to write; their lock is theirs to release, not ours.
-    serverRecord = await waitForRecord(stateDir);
   }
 
-  if (!serverRecord) {
-    emit(errorResult('the review server failed to start'), 1);
+  // `emit` schedules the process's exit, so it must only ever be called once
+  // the lock is gone — hence an outcome returned rather than emitted in there.
+  let opened: Opened;
+  try {
+    opened = await openReview(root, stateDir, options);
+  } finally {
+    await releaseSpawnLock(stateDir);
+  }
+  if ('result' in opened) {
+    emit(opened.result, opened.result.status === 'error' ? 1 : 0);
     return;
   }
 
-  const url = `http://127.0.0.1:${serverRecord.port}/?t=${serverRecord.token}`;
+  const { url } = opened;
   if (options.open) {
     openBrowser(url);
   } else {
@@ -625,13 +538,179 @@ async function main(): Promise<void> {
   emit(result ?? pendingResult(url));
 }
 
-async function waitForRecord(stateDir: string) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+const START_FAILED = 'the review server failed to start';
+
+function urlOf(record: ServerRecord): string {
+  return `http://127.0.0.1:${record.port}/?t=${record.token}`;
+}
+
+/** The server holding the open round, or null when there is none alive. */
+async function findServer(stateDir: string): Promise<ServerRecord | null> {
+  const record = await readServerRecord(stateDir);
+  return record && (await isServerAlive(record)) ? record : null;
+}
+
+/** Wait for the submission of a round some earlier invocation opened. */
+async function reattach(
+  stateDir: string,
+  server: ServerRecord,
+  options: CliOptions,
+): Promise<void> {
+  // A round is already open, and its state already holds everything the
+  // agent wrote for it. `pending` tells the agent to run the command
+  // again, and rewriting request.json first is a natural way to do that —
+  // so a request.json sitting here describes the round already under
+  // review, not a new one. Leaving it on disk would bank it for the NEXT
+  // round, where every annotation in it reappears a second time beside the
+  // reviewer's fresh comments. Consume it here instead.
+  //
+  // The `unconsumed result` branch of `openReview` deliberately does the
+  // opposite and keeps the file: no round is open there, so a request.json
+  // really is input still waiting for its turn.
+  const discarded = await discardRequest(stateDir);
+
+  // A previous round's result.json, if any, was already removed by the
+  // process that read it (or never existed). What we wait for here is
+  // strictly a fresh write from the still-running server, so re-attachment
+  // can never return a stale outcome.
+  const result = await waitForResult(stateDir, options.timeoutSeconds);
+  if (result) {
+    emit(result);
+    return;
+  }
+
+  // Say that the request was dropped rather than dropping it silently —
+  // the same principle `unanchored` follows for a comment that could not
+  // be placed.
+  const pending = pendingResult(urlOf(server));
+  emit(
+    discarded ?
+      {
+        ...pending,
+        message: `a review was already open, so ${REQUEST_FILE} described that round and was consumed rather than held for the next one. Re-run the command as-is; there is no need to write it again.`,
+      }
+    : pending,
+  );
+}
+
+/** Either a round is open at `url`, or there is something to report instead. */
+type Opened = { url: string } | { result: CliResult };
+
+/** Open the next round and start its server. Only ever called with the spawn lock held. */
+async function openReview(root: string, stateDir: string, options: CliOptions): Promise<Opened> {
+  await removeServerRecord(stateDir);
+
+  // The server that handled the previous round may have received a
+  // submission, written result.json, and exited before this invocation ever
+  // started — the CLI is re-entrant, so nothing was left waiting for it.
+  // `waitForResult` deletes the file the moment it delivers it to an
+  // invocation, so its mere presence here reliably means "submitted but
+  // never yet delivered", never a stale leftover. Delivering it must happen
+  // before `openRound` below touches state.json, or this round's own result
+  // is lost and a fresh round gets opened (and the round counter advanced)
+  // for a review that had already finished.
+  const unconsumed = await waitForResult(stateDir, 0);
+  if (unconsumed) return { result: unconsumed };
+
+  // Read but do not yet delete request.json: everything between here and the
+  // writeState call below can fail (a bad --base, resolveRange, an empty
+  // diff) and end the invocation before the round is durable. Deleting only
+  // after writeState succeeds means every one of those earlier failures
+  // leaves the agent's summary and annotations in place to retry — a
+  // malformed request.json is already left in place by readRequest itself
+  // (it throws before returning), so this keeps both cases consistent.
+  const request = await readRequest(stateDir);
+  const range = await resolveRange(options.base === 'auto' ? request.base : options.base, { cwd: root });
+
+  const files = await listChangedFiles(range, { cwd: root });
+  if (files.length === 0) return { result: noChangesResult() };
+
+  const previous = await readState(stateDir);
+  const state = await openRound(previous, request, linesLookup(range, root, files));
+  await writeState(stateDir, state);
+  // request.json has now been durably folded into state.json: only past this
+  // point is it safe to consume, so a crash or bad exit before here can never
+  // lose it.
+  const consumed = await discardRequest(stateDir);
+
+  const session: SessionFile = {
+    base: range.base,
+    label: range.label,
+    staged: range.staged,
+    summary: request.summary,
+    token: makeToken(),
+    port: options.port,
+  };
+  await writeFile(join(stateDir, SESSION_FILE), JSON.stringify(session, null, 2), 'utf8');
+
+  const started = await spawnServer(root, stateDir);
+  if ('url' in started) return started;
+
+  // No server, so no round: put everything back the way it was, or the retry
+  // would open round N+1 with the agent's summary and annotations gone.
+  await writeState(stateDir, previous);
+  if (consumed) await writeRequest(stateDir, request);
+  return { result: errorResult(`${START_FAILED}: ${started.reason}`) };
+}
+
+const LOG_FILE = 'server.log';
+
+/** Start the detached half, and wait until it is listening or has failed to. */
+async function spawnServer(
+  root: string,
+  stateDir: string,
+): Promise<{ url: string } | { reason: string }> {
+  const logPath = join(stateDir, LOG_FILE);
+  const log = await open(logPath, 'w');
+  let exited = false;
+  let child: ChildProcess;
+  try {
+    // Spawn this module by its own resolved path, not by `process.argv[1]`:
+    // the child re-runs the entry-point check below, and handing it the
+    // path the parent happened to be addressed by makes that check depend
+    // on how the caller spelled it.
+    child = spawn(process.execPath, [modulePath, '--__serve'], {
+      cwd: root,
+      detached: true,
+      stdio: ['ignore', 'ignore', log.fd],
+    });
+    child.on('error', () => (exited = true));
+    child.on('exit', () => (exited = true));
+    child.unref();
+  } finally {
+    await log.close();
+  }
+
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (!exited && Date.now() < deadline) {
     const record = await readServerRecord(stateDir);
-    if (record) return record;
+    if (record) return { url: urlOf(record) };
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return null;
+
+  // Too slow to be waited for any longer: it must not come up after all and
+  // announce a round the caller is about to undo.
+  if (!exited) child.kill();
+
+  const said = (await readFile(logPath, 'utf8').catch(() => '')).trim();
+  return { reason: said.replace(/^web-review: /, '') || 'it gave no reason' };
+}
+
+/** How long a server gets to start listening. */
+const START_TIMEOUT_MS = 5_000;
+
+/**
+ * Wait for the invocation holding the lock to be done with it, one way or the
+ * other. False when it is still at it after as long as we are willing to wait.
+ */
+async function waitForOther(stateDir: string): Promise<boolean> {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const lock = await readFile(join(stateDir, LOCK_FILE), 'utf8').catch(() => null);
+    if (lock === null || (await findServer(stateDir))) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
 }
 
 /**

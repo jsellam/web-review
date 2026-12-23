@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { contextHash, makeAnchor, relocate } from './anchor.js';
-import { isENOENT } from './request.js';
+import { isENOENT, RequestError } from './request.js';
 import type {
   Message,
   MessageRef,
@@ -83,13 +83,21 @@ const nowIso = () => new Date().toISOString();
 /**
  * Start a new round: bump the counter, relocate every thread against the
  * current file contents, then fold in the agent's replies and annotations.
+ * After an approval there is nothing to carry over: what comes next is another
+ * piece of work, so it starts again from round 1 with no threads.
+ *
+ * A reply or annotation that has nowhere to go is refused, all of them at once,
+ * rather than dropped: the human would never see it and the agent would never
+ * know. Nothing has been written at this point, so the agent can fix
+ * request.json and run again.
  */
 export async function openRound(
-  state: ReviewState,
+  previous: ReviewState,
   request: ReviewRequest,
   lookup: LinesLookup,
   now: () => string = nowIso,
 ): Promise<ReviewState> {
+  const state = previous.approved ? emptyState() : previous;
   const round = state.round + 1;
   const threads: Thread[] = [];
 
@@ -117,14 +125,25 @@ export async function openRound(
     });
   }
 
-  for (const reply of request.replies) {
+  const problems: string[] = [];
+
+  for (const [index, reply] of request.replies.entries()) {
     const thread = threads.find((t) => t.id === reply.threadId);
-    if (thread) thread.messages = [...thread.messages, message('agent', round, reply.body, now)];
+    if (!thread) {
+      problems.push(`replies[${index}]: there is no thread ${reply.threadId}`);
+      continue;
+    }
+    thread.messages = [...thread.messages, message('agent', round, reply.body, now)];
   }
 
-  for (const annotation of request.annotations) {
-    const lines = await lookup(annotation.file, annotation.side);
-    if (!lines || lines[annotation.line - 1] === undefined) continue;
+  for (const [index, annotation] of request.annotations.entries()) {
+    const { file, line, side } = annotation;
+    const lines = await lookup(file, side);
+    if (!lines || lines[line - 1] === undefined) {
+      const why = lines ? `has ${lines.length} lines` : 'does not exist';
+      problems.push(`annotations[${index}]: no line ${line}, ${file} ${why} on the ${side} side`);
+      continue;
+    }
 
     threads.push({
       id: nextId(threads),
@@ -134,6 +153,10 @@ export async function openRound(
       status: 'open',
       messages: [message('agent', round, annotation.body, now)],
     });
+  }
+
+  if (problems.length > 0) {
+    throw new RequestError(`request.json was not used — ${problems.join('; ')}`);
   }
 
   return { version: 1, round, threads };
@@ -199,6 +222,19 @@ function applyDeletions(threads: Thread[], deletions: MessageRef[]): Thread[] {
   return result;
 }
 
+/**
+ * The line a new comment belongs on now, or null when it is gone. The reviewer
+ * commented on the file as their page loaded it, which may no longer be the
+ * file on disk, so what they saw is looked up rather than trusting the number.
+ */
+function lineOf(comment: NewComment, lines: string[]): number | null {
+  const { line, seen } = comment;
+  if (!seen) return lines[line - 1] === undefined ? null : line;
+
+  const context = contextHash([seen.before, seen.text, seen.after], 1);
+  return relocate({ line, content: seen.text, contextHash: context }, lines).line;
+}
+
 /** Fold the human's submission into the state. New comments are anchored here. */
 export async function applySubmission(
   state: ReviewState,
@@ -232,7 +268,8 @@ export async function applySubmission(
 
   for (const comment of payload.newComments) {
     const lines = await lookup(comment.file, comment.side);
-    if (!lines || lines[comment.line - 1] === undefined) {
+    const line = lines && lineOf(comment, lines);
+    if (!lines || line === null) {
       unanchored.push(comment);
       continue;
     }
@@ -241,13 +278,14 @@ export async function applySubmission(
       id: nextId(threads),
       file: comment.file,
       side: comment.side,
-      anchor: makeAnchor(lines, comment.line),
+      anchor: makeAnchor(lines, line),
       status: 'open',
       messages: [message('user', state.round, comment.body, now)],
     });
   }
 
-  return { state: { ...state, threads }, unanchored };
+  const approved = payload.verdict === 'approve' ? { approved: true } : {};
+  return { state: { ...state, threads, ...approved }, unanchored };
 }
 
 function message(

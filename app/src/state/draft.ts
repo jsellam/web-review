@@ -1,11 +1,13 @@
 import { create } from 'zustand';
-import type { MessageRef, Side, SubmitPayload, Verdict } from '../../../src/shared/types.js';
+import type { MessageRef, SeenLine, Side, SubmitPayload, Verdict } from '../../../src/shared/types.js';
 
 export interface Draft {
   file: string;
   side: Side;
   line: number;
   body: string;
+  /** What the line said on screen; see `NewComment.seen`. */
+  seen?: SeenLine;
 }
 
 export interface DraftState {
@@ -17,7 +19,10 @@ export interface DraftState {
   deletions: Record<string, MessageRef>;
   general: string;
   viewed: Record<string, boolean>;
-  setComment(file: string, side: Side, line: number, body: string): void;
+  /** Editors holding text that was typed but not added: it is in no draft, and would not be sent. */
+  typing: string[];
+  /** Omitting `seen` keeps what an existing draft on that line already recorded. */
+  setComment(file: string, side: Side, line: number, body: string, seen?: SeenLine): void;
   removeComment(key: string): void;
   setReply(threadId: string, body: string): void;
   setResolved(threadId: string, value: boolean, original?: boolean): void;
@@ -26,6 +31,7 @@ export interface DraftState {
   setThreadDeleted(threadId: string, messageCount: number, value: boolean): void;
   setGeneral(body: string): void;
   setViewed(file: string, value: boolean): void;
+  setTyping(editor: string, value: boolean): void;
   reset(): void;
 }
 
@@ -37,7 +43,8 @@ export function deletionKey(threadId: string, index: number): string {
   return `${threadId}#${index}`;
 }
 
-const EMPTY = {
+/** A review with nothing in it. These fields are the draft; the rest is methods. */
+export const EMPTY = {
   comments: {} as Record<string, Draft>,
   replies: {} as Record<string, string>,
   resolved: {} as Record<string, boolean>,
@@ -46,6 +53,9 @@ const EMPTY = {
   viewed: {} as Record<string, boolean>,
 };
 
+export type DraftFields = typeof EMPTY;
+export const DRAFT_FIELDS = Object.keys(EMPTY) as (keyof DraftFields)[];
+
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record;
   return rest;
@@ -53,14 +63,17 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 
 export const useDraftStore = create<DraftState>((set) => ({
   ...EMPTY,
+  typing: [],
 
-  setComment(file, side, line, body) {
+  setComment(file, side, line, body, seen) {
     const key = draftKey(file, side, line);
-    set((state) =>
-      body.trim().length === 0
-        ? { comments: withoutKey(state.comments, key) }
-        : { comments: { ...state.comments, [key]: { file, side, line, body } } },
-    );
+    set((state) => {
+      if (body.trim().length === 0) return { comments: withoutKey(state.comments, key) };
+
+      const recorded = seen ?? state.comments[key]?.seen;
+      const draft: Draft = { file, side, line, body, ...(recorded ? { seen: recorded } : {}) };
+      return { comments: { ...state.comments, [key]: draft } };
+    });
   },
 
   removeComment(key) {
@@ -117,8 +130,17 @@ export const useDraftStore = create<DraftState>((set) => ({
     set((state) => ({ viewed: { ...state.viewed, [file]: value } }));
   },
 
+  setTyping(editor, value) {
+    set((state) => {
+      if (state.typing.includes(editor) === value) return state;
+      return {
+        typing: value ? [...state.typing, editor] : state.typing.filter((id) => id !== editor),
+      };
+    });
+  },
+
   reset() {
-    set({ ...EMPTY });
+    set({ ...EMPTY, typing: [] });
   },
 }));
 
@@ -136,12 +158,7 @@ export function buildSubmit(state: DraftState, verdict: Verdict): SubmitPayload 
   return {
     verdict,
     general: state.general,
-    newComments: Object.values(state.comments).map(({ file, side, line, body }) => ({
-      file,
-      side,
-      line,
-      body,
-    })),
+    newComments: Object.values(state.comments),
     replies: Object.entries(state.replies).map(([threadId, body]) => ({ threadId, body })),
     resolved: Object.entries(state.resolved).filter(([, v]) => v).map(([id]) => id),
     reopened: Object.entries(state.resolved).filter(([, v]) => !v).map(([id]) => id),

@@ -1,8 +1,14 @@
-import { mkdtemp, rm, writeFile, access, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { consumeRequest, readRequest, RequestError, validateRequest, validateSubmit } from './request.js';
+import {
+  readRequest,
+  RequestError,
+  validateRequest,
+  validateSubmit,
+  writeRequest,
+} from './request.js';
 
 let dir: string;
 
@@ -94,19 +100,16 @@ describe('readRequest', () => {
   });
 });
 
-describe('consumeRequest', () => {
-  it('reads the request and deletes the file', async () => {
-    await writeFile(join(dir, 'request.json'), JSON.stringify({ summary: 'hi' }), 'utf8');
+describe('writeRequest', () => {
+  it('puts back a request that reads the same', async () => {
+    const request = validateRequest({
+      summary: 'hi',
+      annotations: [{ file: 'a.ts', line: 3, side: 'new', body: 'hard-coded' }],
+    });
 
-    expect((await consumeRequest(dir)).summary).toBe('hi');
-    await expect(access(join(dir, 'request.json'))).rejects.toThrow();
-  });
+    await writeRequest(dir, request);
 
-  it('rejects on malformed JSON and leaves the file in place', async () => {
-    await writeFile(join(dir, 'request.json'), '{ not json', 'utf8');
-
-    await expect(consumeRequest(dir)).rejects.toThrow(/request\.json is not valid JSON/i);
-    await expect(access(join(dir, 'request.json'))).resolves.toBeUndefined();
+    expect(await readRequest(dir)).toEqual(request);
   });
 });
 

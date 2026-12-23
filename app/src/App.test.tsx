@@ -66,6 +66,27 @@ describe('App', () => {
       .toHaveLength(1);
   });
 
+  it('shows an unresolved thread whose file is not in the diff, and only that one', async () => {
+    const said = (id: string, file: string, status: 'open' | 'resolved', body: string) => ({
+      id, file, side: 'new' as const, status,
+      anchor: { line: 7, content: 'x', contextHash: 'h' },
+      messages: [{ author: 'user' as const, round: 1, body, at: '2026-09-04T10:00:00.000Z' }],
+    });
+    const getSession = vi.fn().mockResolvedValue({
+      ...session,
+      threads: [
+        said('t1', 'src/reverted.ts', 'open', 'still a question'),
+        said('t2', 'src/reverted.ts', 'resolved', 'settled'),
+      ],
+    });
+
+    render(<App api={{ ...api, getSession }} />);
+
+    expect(await screen.findByText('still a question')).toBeInTheDocument();
+    expect(screen.getByText('src/reverted.ts:7')).toBeInTheDocument();
+    expect(screen.queryByText('settled')).not.toBeInTheDocument();
+  });
+
   it('surfaces a session failure instead of spinning forever', async () => {
     const failing: ReviewApi = { ...api, getSession: vi.fn().mockRejectedValue(new Error('invalid token')) };
 

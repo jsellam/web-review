@@ -20,7 +20,7 @@ export function splitLines(content: string): string[] {
 
 /**
  * A fingerprint of the anchored line plus its two neighbours, indentation
- * ignored. Used only to tell duplicate lines apart, never to match on its own.
+ * ignored. Used to tell duplicate lines apart, never to match on its own.
  */
 export function contextHash(lines: string[], index: number): string {
   const window = [lines[index - 1] ?? '', lines[index] ?? '', lines[index + 1] ?? ''];
@@ -37,26 +37,34 @@ export function makeAnchor(lines: string[], line: number): Anchor {
   return { line, content, contextHash: contextHash(lines, line - 1) };
 }
 
+/**
+ * Find an anchored line again in the file's current contents.
+ *
+ * Lines whose neighbours match too are considered first, wherever they are: a
+ * line like `return null;` is repeated all over a file, so the same text at the
+ * same number (or a few lines away) is weak evidence next to the same text
+ * between the same two neighbours. Only when no candidate keeps its
+ * neighbours — the code around the line was edited — does position decide.
+ */
 export function relocate(anchor: Anchor, lines: string[]): Relocation {
-  if (lines[anchor.line - 1] === anchor.content) {
-    return { line: anchor.line, status: 'unchanged' };
-  }
-
   const matches: number[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     if (lines[i] === anchor.content) matches.push(i + 1);
   }
-  if (matches.length === 0) return { line: null, status: 'outdated' };
-
-  const near = nearest(matches, anchor.line, SEARCH_WINDOW);
-  if (near !== null) return { line: near, status: 'moved' };
-
-  if (matches.length === 1) return { line: matches[0]!, status: 'moved' };
 
   const byContext = matches.filter((line) => contextHash(lines, line - 1) === anchor.contextHash);
-  if (byContext.length === 1) return { line: byContext[0]!, status: 'moved' };
+  const line = closest(byContext, anchor.line) ?? closest(matches, anchor.line);
 
-  return { line: null, status: 'outdated' };
+  if (line === null) return { line: null, status: 'outdated' };
+  return { line, status: line === anchor.line ? 'unchanged' : 'moved' };
+}
+
+/** The candidate within the search window, or failing that the only one there is. */
+function closest(candidates: number[], target: number): number | null {
+  return (
+    nearest(candidates, target, SEARCH_WINDOW) ??
+    (candidates.length === 1 ? candidates[0]! : null)
+  );
 }
 
 /**

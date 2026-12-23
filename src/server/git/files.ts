@@ -172,6 +172,15 @@ export function renameMap(files: FileEntry[]): Map<string, string> {
   return map;
 }
 
+/**
+ * A blob as checking it out would write it. The working tree holds converted
+ * files — CRLF under `core.autocrlf` or `eol=crlf`, anything a `filter` smudges
+ * — so comparing it with the raw blob would show every line as changed.
+ */
+function readBlob(object: string, opts: GitOptions): Promise<string> {
+  return gitRaw(['cat-file', '--filters', object], opts);
+}
+
 export async function readSide(
   path: string,
   side: Side,
@@ -193,13 +202,13 @@ export async function readSide(
     // Now check if the file exists on that ref
     const fileExists = await gitOk(['cat-file', '-e', `${range.base}:${path}`], opts);
     if (!fileExists) return null;
-    return gitRaw(['show', `${range.base}:${path}`], opts);
+    return readBlob(`${range.base}:${path}`, opts);
   }
 
   if (range.staged) {
     const exists = await gitOk(['cat-file', '-e', `:${path}`], opts);
     if (!exists) return null;
-    return gitRaw(['show', `:${path}`], opts);
+    return readBlob(`:${path}`, opts);
   }
 
   // This is the one branch that reads the raw filesystem with a path that

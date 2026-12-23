@@ -33,6 +33,16 @@ describe('the draft store', () => {
     expect(useDraftStore.getState().comments).toEqual({});
   });
 
+  it('keeps what the line said when the comment is edited, and submits it', () => {
+    const seen = { before: 'a', text: 'b', after: 'c' };
+    useDraftStore.getState().setComment('src/a.ts', 'new', 2, 'first', seen);
+    useDraftStore.getState().setComment('src/a.ts', 'new', 2, 'second');
+
+    expect(buildSubmit(useDraftStore.getState(), 'comment').newComments).toEqual([
+      { file: 'src/a.ts', side: 'new', line: 2, body: 'second', seen },
+    ]);
+  });
+
   it('drops a comment set to an empty body, so a cleared box is not submitted', () => {
     useDraftStore.getState().setComment('src/a.ts', 'new', 12, 'x');
     useDraftStore.getState().setComment('src/a.ts', 'new', 12, '   ');

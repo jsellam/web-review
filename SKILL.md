@@ -149,6 +149,13 @@ of what you changed, then run steps 2–5 again to open the next round.
 Threads carry across rounds, so the human sees your reply next to their
 original comment.
 
+An approval closes the review: the next one starts again from round 1, with no
+threads, so do not reply to a thread from before it.
+
+`unanchored`, when present, lists comments whose line was edited away while the
+human was writing. They are in no thread; `seen.text` is the line as they saw
+it. Act on them like the others.
+
 Threads with `"status": "outdated"` were anchored to lines that no longer exist.
 Read them for intent; do not try to apply them literally.
 
@@ -195,9 +202,8 @@ remaining output budget`, once the total output grows too large; a
 bodyless header does not by itself mean the file is unchanged, so check
 the note next to it. A renamed file is headed by its **new** path
 (`== src/new.ts  renamed from src/old.ts`) — always put that new path in
-`file`, on both sides; the old path still anchors the comment, but the
-browser keys threads by the new path and filters out anything else, so the
-comment would silently never appear.
+`file`, on both sides; under the old path the comment is shown apart from the
+diff, as one about a file the diff does not contain.
 
 Then add an `annotations` array to the `request.json` of step 1:
 
@@ -214,4 +220,6 @@ Then add an `annotations` array to the `request.json` of step 1:
 Annotations are for genuine uncertainty — hesitations, assumed debt, things
 worth a second pair of eyes. Do not annotate lines you are confident about.
 Take every `line` from the columns printed by `--prepare`; a line number that
-does not exist is an error, not a near miss.
+does not exist is an error, not a near miss. So is a reply to a thread that does
+not exist. No review opens then: `request.json` is left where it was, and
+`message` names the entries to fix before running the command again.

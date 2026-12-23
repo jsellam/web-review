@@ -236,15 +236,24 @@ describe('openRound', () => {
     ]);
   });
 
-  it('drops an annotation pointing at a line that does not exist', async () => {
-    const next = await openRound(
+  it('refuses annotations with nowhere to go, naming every one of them', async () => {
+    const opening = openRound(
       emptyState(),
-      request({ annotations: [{ file: 'a.ts', line: 99, side: 'new', body: 'x' }] }),
+      request({
+        annotations: [
+          { file: 'a.ts', line: 99, side: 'new', body: 'x' },
+          { file: 'a.ts', line: 1, side: 'new', body: 'fine' },
+          { file: 'gone.ts', line: 1, side: 'old', body: 'y' },
+        ],
+      }),
       lookup,
       now,
     );
 
-    expect(next.threads).toEqual([]);
+    await expect(opening).rejects.toThrow(
+      'annotations[0]: no line 99, a.ts has 3 lines on the new side; ' +
+        'annotations[2]: no line 1, gone.ts does not exist on the old side',
+    );
   });
 
   it('appends agent replies to existing threads', async () => {
@@ -356,15 +365,39 @@ describe('openRound', () => {
     expect(fileBack.threads[0]?.status).toBe('open');
   });
 
-  it('silently ignores an agent reply naming a thread id that does not exist', async () => {
-    const next = await openRound(
+  it('starts afresh once a round has been approved, leftovers included', async () => {
+    const annotated = request({ annotations: [{ file: 'a.ts', line: 1, side: 'new', body: 'q' }] });
+    const first = await openRound(emptyState(), annotated, lookup, now);
+    const { state: approved } = await applySubmission(first, submission({ verdict: 'approve' }), lookup, now);
+    expect(approved.threads).toHaveLength(1);
+
+    expect(await openRound(approved, request(), lookup, now)).toEqual({
+      version: 1,
+      round: 1,
+      threads: [],
+    });
+  });
+
+  it('carries threads over after any other verdict', async () => {
+    const annotated = request({ annotations: [{ file: 'a.ts', line: 1, side: 'new', body: 'q' }] });
+    const first = await openRound(emptyState(), annotated, lookup, now);
+    const { state: commented } = await applySubmission(first, submission({ verdict: 'comment' }), lookup, now);
+
+    expect(await openRound(commented, request(), lookup, now)).toMatchObject({
+      round: 2,
+      threads: [{ id: 't1' }],
+    });
+  });
+
+  it('refuses an agent reply naming a thread id that does not exist', async () => {
+    const opening = openRound(
       emptyState(),
       request({ replies: [{ threadId: 'nope', body: 'x' }] }),
       lookup,
       now,
     );
 
-    expect(next.threads).toEqual([]);
+    await expect(opening).rejects.toThrow('replies[0]: there is no thread nope');
   });
 });
 
@@ -394,6 +427,39 @@ describe('applySubmission', () => {
       },
     ]);
     expect(unanchored).toEqual([]);
+  });
+
+  it('follows the line the reviewer saw when the file was edited under them', async () => {
+    const state = await openRound(emptyState(), request(), lookup, now);
+    const seen = { before: 'one', text: 'two', after: 'three' };
+
+    const { state: next, unanchored } = await applySubmission(
+      state,
+      submission({ newComments: [{ file: 'a.ts', side: 'new', line: 2, body: 'x', seen }] }),
+      lookupOf({ 'a.ts': ['inserted', 'above', 'one', 'two', 'three'] }),
+      now,
+    );
+
+    expect(unanchored).toEqual([]);
+    expect(next.threads[0]?.anchor).toMatchObject({ line: 4, content: 'two' });
+  });
+
+  it('reports a comment whose line was edited away instead of pinning it to its replacement', async () => {
+    const state = await openRound(emptyState(), request(), lookup, now);
+    const comment = {
+      file: 'a.ts', side: 'new' as const, line: 2, body: 'x',
+      seen: { before: 'one', text: 'two', after: 'three' },
+    };
+
+    const { state: next, unanchored } = await applySubmission(
+      state,
+      submission({ newComments: [comment] }),
+      lookupOf({ 'a.ts': ['one', 'TWO', 'three'] }),
+      now,
+    );
+
+    expect(next.threads).toEqual([]);
+    expect(unanchored).toEqual([comment]);
   });
 
   it('appends a human reply to an existing thread', async () => {
