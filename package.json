@@ -5,7 +5,8 @@
   "type": "module",
   "engines": { "node": ">=18.17" },
   "scripts": {
-    "build": "npm run build:app && npm run build:server",
+    "build": "npm run build:app && npm run build:server && npm run build:agents",
+    "build:agents": "node scripts/build-agents.mjs",
     "build:app": "vite build --config app/vite.config.ts",
     "build:server": "node scripts/build-server.mjs",
     "test": "vitest run",

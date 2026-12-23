@@ -12,5 +12,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Committed bundles must match source
-        run: git diff --exit-code dist app/dist
+      - name: Committed build output must match source
+        run: git diff --exit-code dist app/dist AGENTS.md
